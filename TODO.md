@@ -31,8 +31,12 @@ Top 3 from the multi-agent study (docs/da3_enhancement_report.md §4–5). Run t
   - [x] `05_self_audit` quick check (`MAX_SCENES = 2`, DA3-Small, 2026-11-25): end to end incl. F1; records in
         `experiments/results/`, summary in reports §4.0 (smoke test, no gate decisions). Finding: our DLT ray
         solver is far worse than the official RANSAC one (DTU-64 AUC@3 1.9 vs 33.2)
-  - [!] `05_self_audit` full run: `MAX_SCENES = 0`, one model per session (DA3-Small, then DA3-Base)
-  - [ ] copy `self_audit/results/*` into `experiments/results/` and commit; fill reports/enhancement_1_self_audit.md
+  - [x] `05_self_audit` full run, DA3-Small (2026-11-26, commit `7779f8a`, all scenes): gates G1 n.a., G2 PASS,
+        G3 FAIL, G4 FAIL -> not adopted; measured findings kept (fusion +1.2 AUC@3 on HiRoom, oracle headroom
+        ~2 AUC@3, head-vs-ray quality dataset-dependent); DA3-Base not run (gates failed, project moved to #4)
+  - [x] records copied into `experiments/results/{baseline,self_audit}/`, figures + post-hoc statistics in
+        `reports/figures/self_audit/full_da3-small/` (`scripts/self_audit_posthoc_stats.py`); report filled
+  - [ ] user: commit the new records, figures, script and report
 - [~] #2 Foveated DA3 (training-free): implemented (`src/da3/enhancements/foveated/`, `scripts/foveated_eval.py`,
       `eval_bench.py --foveated / --process-res / --meter`, notebook `06_foveated`, tests `tests/test_foveated.py`):
       mixed-resolution routing (bit-identical at equal resolution), attention-mass balancing, probe (gates 1 + 3),

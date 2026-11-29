@@ -86,6 +86,25 @@ Each sub-folder of `multiview/` becomes one reconstruction named `my_<subfolder>
 `/kaggle/working/demo/single/<photo name>/` for every photo.
 
 ### 3.4 Optional settings (in the same cell)
+- `CAMERAS = "colmap"` (default) estimates the cameras of **your** photos with COLMAP (classical structure from
+  motion, CPU, a few minutes for ~40 photos). DA3 then predicts the depth with those cameras as input
+  (`infer.py --poses`).
+  - **Why:** on a 360° walk around a nearly symmetric object (our fountain set), DA3's own cameras collapsed
+    half of the walk onto one spot; the result was a "hedgehog" of streaks in Blender.
+  - **Coverage:** photos COLMAP cannot register are skipped. If COLMAP fails altogether, DA3's own cameras are
+    used.
+  - **Alternatives:** `"da3"` uses DA3's own cameras; `"both"` makes one reconstruction of each (`<name>_colmap`,
+    `<name>_da3`) for a side-by-side comparison. The built-in examples always use DA3's cameras.
+- `EXTRA_ARGS = "--turntable-crop 1.0"` (default): the turntable video hides far background by default
+  (`turntable.json` in the zip; the script's own default crop is 2.0). The confidence filter stays at the 40th
+  percentile; `--conf-percentile 60` removes more sky, but also thin parts such as a statue on top.
+- `OFFICIAL_REFERENCE = "depth-anything/DA3NESTED-GIANT-LARGE-1.1"` also runs the **official** code with the online
+  demo's model (1.4B parameters, CC BY-NC) on your photos (`scripts/official_reference.py`).
+  - **Output:** `demo/official_<name>/scene.glb`, the same file the online demo gives.
+  - **Reference only:** it is a different code path with different weights.
+- **Fair comparisons:** released DA3 vs an enhancement always uses the same weights through our code for every
+  arm (`da3-small`, `da3-base`, or `official:da3-large` = DA3-LARGE-1.1: CC BY-NC, not parity-checked by us).
+  The online demo / `OFFICIAL_REFERENCE` model is never one arm of a comparison.
 - `WEIGHTS = "official:da3-small"` is faster but less accurate. `"official:da3-base"` is the default.
 - `WEIGHTS = "official:da3-large"` loads DA3-LARGE-1.1. **This is not parity-checked by us yet**, and
   its README license is CC BY-NC (non-commercial).
@@ -102,8 +121,11 @@ Each sub-folder of `multiview/` becomes one reconstruction named `my_<subfolder>
     which pixels go into `points.ply` / `mesh.glb`; DA3's depth maps and cameras are untouched;
   - `--mesh depth` / `--mesh none`: cheaper meshing, or no mesh at all;
   - `--poses poses.json`: known cameras, if you have them. Format: `{"frames": [{"file": "IMG_0001.jpg",
-    "K": 3x3 in pixels of the original image, "c2w": 4x4 OpenCV camera-to-world}, ...]}`.
-    The depth is then expressed in the scale of your poses.
+    "K": 3x3 in pixels of the original image, "c2w": 4x4 OpenCV camera-to-world}, ...]}` (or `"w2c"`).
+    The depth is then expressed in the scale of your poses. Photos without an entry are skipped.
+    `scripts/colmap_reference.py --images <folder> --out <dir> --poses-out poses.json` writes this file from COLMAP
+    (what `CAMERAS = "colmap"` does);
+  - `--turntable-crop 1.0`: default clutter crop of `blender_turntable.py` for this reconstruction.
 
 ## 4. What you get
 
@@ -118,6 +140,7 @@ Per reconstruction folder (`/kaggle/working/demo/<name>/` and `<name>.zip`):
 | `conf/<img>.npy` | depth confidence |
 | `cameras.json` | K and world-to-camera matrices from the camera head and from the ray map |
 | `points.ply` | fused coloured point cloud (low-confidence pixels removed) |
+| `scene.glb` | the same points as glTF POINTS + camera wireframes: the layout of the online demo's `scene.glb`, so both can be compared in the same viewer |
 | `mesh.glb` | TSDF mesh with vertex colours |
 | `transforms.json`, `colmap/` | cameras in NeRF / instant-ngp format and as a COLMAP text model |
 | `images/` | the resized input photos (Blender uses them as camera backgrounds) |
@@ -139,12 +162,14 @@ image in alphabetical order) defines the world frame.
    **Save Version > Save & Run All (Commit)**. The committed version then keeps
    `/kaggle/working` under its *Output* tab.
 2. Unzip `<name>.zip` on your computer.
-3. Open Blender (3.6 or newer; checked headless with 5.0.1). Go to the **Scripting** workspace,
+3. Open Blender (3.6 or newer; checked headless with 5.0.1; since 2026-11-27 `blender_import.py` reads `points.ply`
+   itself, because Blender 5.3's PLY importer drew our points as streaks). Go to the **Scripting** workspace,
    **Open** `blender_import.py` from the unzipped folder, and click **Run Script**.
 4. You get:
-   - `DA3_points`: the point cloud, shown as coloured points through Geometry Nodes. Use *Material
-     Preview* or *Rendered* shading to see the colours.
-   - `DA3_mesh`: the mesh, hidden by default. Toggle the eye icon in the Outliner.
+   - `DA3_mesh`: the mesh, **visible by default** (since 2026-11-27). Use *Material Preview* or *Rendered*
+     shading to see its colours.
+   - `DA3_points`: the point cloud (coloured points through Geometry Nodes), imported but **hidden by default**:
+     toggle the eye icon in the Outliner, or set `SHOW = "points"` / `"both"` at the top of `blender_import.py`.
    - `DA3_cam_000 …`: one camera per photo, with the photo as background. Select a camera, press
      *Ctrl+Numpad 0* to make it active, then *Numpad 0* to look through it.
    - Camera 0 sits at the origin, looking along +Y, with +Z up.
@@ -185,7 +210,8 @@ The output is H.264 MP4, which plays in PowerPoint, Google Slides and browsers.
     - `seconds`, `resolution`, `background` (`"white"`, `"black"` or `"#RRGGBB"`);
     - `zoom` (larger = closer), `elevation`, `lens`;
     - `point_scale` (bigger points), `crop` (`None` keeps all points);
-    - `show`: `"points"`, `"mesh"` (the filled TSDF surface, true colours) or `"both"`;
+    - `show`: `"mesh"` (default since 2026-11-27: the surface, true colours; points if there is no mesh),
+      `"points"` or `"both"`;
     - `transparent` (PNG frames with alpha).
   - Set `render = False` to preview first: **View → Cameras → Active Camera**, then press **Space**
     to play.

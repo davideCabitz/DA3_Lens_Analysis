@@ -2,11 +2,13 @@
 
 Usage, either:
   * Blender > Scripting > open this file > Run Script (it reads the folder it is saved in), or
-  * blender --python blender_import.py -- --dir /path/to/output [--no-mesh] [--no-points] [--point-size 0.004]
+  * blender --python blender_import.py -- --dir /path/to/output [--show mesh|points|both] [--no-mesh] [--no-points]
+    [--point-size 0.004]
 
 Creates:
-  * "DA3_points": the coloured point cloud (points.ply) shown as points via Geometry Nodes,
-  * "DA3_mesh":   the GLB mesh (if present),
+  * "DA3_mesh":   the GLB mesh (if present), VISIBLE by default (SHOW = "mesh"),
+  * "DA3_points": the coloured point cloud (points.ply) shown as points via Geometry Nodes; hidden by default when
+                  a mesh exists (toggle the eye in the Outliner, or SHOW = "points" / "both"),
   * "DA3_cam_XXX": one camera per input view, with the input photo as camera background.
 
 Coordinate conventions:
@@ -26,13 +28,15 @@ import sys
 import bpy
 from mathutils import Matrix
 
+SHOW = "mesh"   # what is visible after the import: "mesh" | "points" | "both" (points are used if there is no mesh)
+
 R_W = Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, -1, 0, 0), (0, 0, 0, 1)))
 CV_TO_GL = Matrix(((1, 0, 0, 0), (0, -1, 0, 0), (0, 0, -1, 0), (0, 0, 0, 1)))
 
 
 def parse_args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    opts = {"dir": None, "mesh": True, "points": True, "point_size": None}
+    opts = {"dir": None, "mesh": True, "points": True, "point_size": None, "show": SHOW}
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -44,6 +48,8 @@ def parse_args():
             opts["points"] = False
         elif a == "--point-size":
             opts["point_size"], i = float(argv[i + 1]), i + 1
+        elif a == "--show":
+            opts["show"], i = argv[i + 1], i + 1
         i += 1
     if opts["dir"] is None:
         # Run from Blender's Text Editor, __file__ is only the text-block name ("\blender_import.py"),
@@ -60,8 +66,56 @@ def parse_args():
     return opts
 
 
+def read_ply_points(path):
+    """Our own binary PLY (da3.export.write_ply: x y z float32 + red green blue uint8, no faces) read with
+    numpy, so the result does not depend on Blender's PLY importer (Blender 5.3 drew it as streaks).
+    Returns (xyz (N, 3) float32, rgb (N, 3) uint8), or None for any other PLY layout."""
+    import numpy as np
+
+    with open(path, "rb") as f:
+        lines = []
+        while True:
+            line = f.readline()
+            if not line:
+                return None
+            lines.append(line.decode("ascii", "replace").strip())
+            if lines[-1] == "end_header":
+                break
+        if "format binary_little_endian 1.0" not in lines or any(l.startswith("element face") for l in lines):
+            return None
+        props = [l.split()[-1] for l in lines if l.startswith("property")]
+        if props != ["x", "y", "z", "red", "green", "blue"]:
+            return None
+        n = int(next(l.split()[2] for l in lines if l.startswith("element vertex")))
+        dt = np.dtype([("x", "<f4"), ("y", "<f4"), ("z", "<f4"), ("red", "u1"), ("green", "u1"), ("blue", "u1")])
+        arr = np.frombuffer(f.read(n * dt.itemsize), dtype=dt, count=n)
+    return (np.stack([arr["x"], arr["y"], arr["z"]], 1).astype(np.float32),
+            np.stack([arr["red"], arr["green"], arr["blue"]], 1))
+
+
+def points_object(name, xyz, rgb):
+    """A vertex-only mesh with a per-point colour attribute "Col" (linear float colour from the sRGB bytes)."""
+    import numpy as np
+
+    me = bpy.data.meshes.new(name)
+    me.vertices.add(len(xyz))
+    me.vertices.foreach_set("co", np.ascontiguousarray(xyz, np.float32).ravel())
+    s = rgb.astype(np.float32) / 255.0
+    lin = np.where(s <= 0.04045, s / 12.92, ((s + 0.055) / 1.055) ** 2.4)
+    rgba = np.concatenate([lin, np.ones((len(lin), 1), np.float32)], 1).astype(np.float32)
+    attr = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
+    attr.data.foreach_set("color", rgba.ravel())
+    me.update()
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
 def import_ply(path):
-    before = set(bpy.data.objects)
+    data = read_ply_points(path)
+    if data is not None:
+        return points_object("DA3_points", *data)
+    before = set(bpy.data.objects)          # any other PLY: Blender's own importer
     if hasattr(bpy.ops.wm, "ply_import"):          # Blender >= 3.6
         bpy.ops.wm.ply_import(filepath=path)
     else:                                          # older Blender
@@ -140,6 +194,7 @@ def main():
     spread = max(max((c - centers[0]).length for c in centers), 1e-3)
     scale = spread if len(centers) > 1 else 1.0
 
+    pts, meshes = None, []
     if o["points"] and os.path.exists(os.path.join(d, "points.ply")):
         pts = import_ply(os.path.join(d, "points.ply"))
         if pts is not None:
@@ -151,7 +206,16 @@ def main():
         bpy.ops.import_scene.gltf(filepath=os.path.join(d, "mesh.glb"))
         for ob in set(bpy.data.objects) - before:
             ob.name = "DA3_mesh"
-            ob.hide_set(o["points"])                # hidden when points are shown; toggle in the outliner
+            meshes.append(ob)
+    # visibility (viewport and render): the mesh by default; the points when asked for, or when there is no mesh
+    show_mesh = o["show"] in ("mesh", "both") and bool(meshes)
+    show_points = o["show"] in ("points", "both") or not show_mesh
+    for ob in meshes:
+        ob.hide_set(not show_mesh)
+        ob.hide_render = not show_mesh
+    if pts is not None:
+        pts.hide_set(not show_points)               # still imported: toggle the eye in the Outliner to see it
+        pts.hide_render = not show_points
 
     cams = []
     for i, f in enumerate(meta["frames"]):

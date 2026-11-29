@@ -1,0 +1,48 @@
+# Pre-registered statistical analysis plan, enhancement #4, VERSION 3 (docs/LENS.md §13): D1 token-matched control.
+# Fixed on 2026-11-29, AFTER the plan v2 run (configs/lens_analysis_v2.yaml; results in docs/LENS.md §12 "Plan v2") and
+# BEFORE any run of the new arm nestlow_oracle.
+#
+# Why: plan v2 found that D1 (nest_oracle) halves the fine-structure error of the zoomed views (D1a PASS at 2x), but
+# 7Scenes, whose crops hold no full extra detail, improved too. The padded pass shows a zoomed view on only 1/zoom of
+# the grid, so part of D1's gain may come from giving the view more tokens, not from its extra pixels. nestlow_oracle
+# is nest_oracle with the zoomed views reduced to the pixels the padded pass saw (then resized back): the same tokens,
+# the same alignment, the same cameras, no extra pixels. nest - nestlow isolates what real zoom adds.
+#
+# Read by `scripts/lens_eval.py analyse --plan configs/lens_analysis_v3.yaml`; outputs get the suffix below, so the v1
+# and v2 outputs are never overwritten. Do NOT edit after the results are in; deviations go to docs/LENS.md §10.
+version: 3
+output_suffix: "_v3"
+
+ci_level: 0.95
+bootstrap:
+  n: 4000
+  seed: 0                          # resampling unit: the scene (cluster bootstrap), paired across arms
+
+primary_protocol: z2_f30           # the only protocol of v2 with scenes whose zoom crops hold real extra pixels
+secondary_protocols: []
+scale_band: 0.05                   # used by the shared tables only (no scale gate in v3)
+auc_threshold: 0.0
+
+control:
+  protocols: [z2_f30]              # one protocol: 95% CIs, no Bonferroni
+  test: nest_oracle                # D1 (plan v2), re-used from the v2 run (same code, same scenes and frames)
+  control: nestlow_oracle          # new: detail pass on the padded pixels of each zoomed view
+  reference: canonpad_oracle       # padded P1 (plan v2 run): the cameras both D1 arms keep
+  real_detail_only: true           # the same 30 HiRoom scenes as D1a / D1b of plan v2 (originals >= zoom x 504 px)
+  gates:
+    C1: {test: nest_oracle, reference: nestlow_oracle, metric: detail_grad_zoom, rule: below_zero}
+        # PRIMARY: with the same tokens, the real extra pixels lower the log-depth gradient error of the zoomed views
+    C2: {test: nest_oracle, reference: nestlow_oracle, metric: detail_abs_rel_zoom, rule: at_most, margin: 0.01}
+        # and do not make them less accurate (scale-aligned AbsRel rises by at most 0.01)
+    C3: {test: nestlow_oracle, reference: canonpad_oracle, metric: auc30, rule: identical, tolerance: 0.05}
+        # construction check: the control keeps the padded cameras (separate GPU runs: 0.05 points per scene)
+  decision: >-
+    the claim "real zoomed photos add detail" (not only "more tokens on the zoomed views") is allowed if C1 and C2 PASS
+    and C3 holds. If C1 fails or is inconclusive, D1 is reported as "the zoomed views' depth gets finer because they get
+    more tokens"; the extra pixels are not shown to matter at this zoom
+
+descriptive:
+  - token effect, nestlow - padded (gradient error), on the same 30 scenes
+  - share of D1's gain from the extra pixels, (nestlow - nest) / (padded - nest), with a bootstrap CI
+  - nest - nestlow on the scenes without full extra detail (7Scenes: 320 px crops vs 252 px in the padded pass)
+  - AUC, scale ratio, tokens and time of every arm (shared tables)

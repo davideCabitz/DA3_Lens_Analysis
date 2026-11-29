@@ -150,7 +150,8 @@ def _write_images(folder, n=5, h=120, w=160):
     return files
 
 
-@pytest.mark.parametrize("arm", ["unzoomed", "native", "canon_oracle", "canonpad_oracle", "canon_self"])
+@pytest.mark.parametrize("arm", ["unzoomed", "native", "canon_oracle", "canonpad_oracle", "canon_self", "nest_oracle",
+                                 "nestlow_oracle"])
 def test_no_zoomed_view_is_bit_identical_to_the_original_adapter(tmp_path, arm):
     from da3.enhancements.lens.adapter import LensAPI
     from da3.eval.bench_adapter import OursAsOfficialAPI
@@ -190,6 +191,179 @@ def test_zoomed_views_export_and_meta(tmp_path):
             assert len({tuple(h) for h in hw}) == 1                          # one grid for every view
         assert (exp / "exports" / "mini_npz" / "results.npz").exists()
     assert api.summary()["scenes"] == 1
+
+
+def test_padded_arm_with_zoomed_majority_shrinks_into_the_canvas(tmp_path):
+    """Plan v2 runs the padded arm on z2_f70: the widest view is the reference, so nothing has to grow."""
+    from da3.enhancements.lens.adapter import META_FILE, LensAPI
+
+    files = _write_images(tmp_path, n=6)
+    api = LensAPI(tiny_model("da3-small"), "cpu", spec=LensSpec(arm="canonpad_oracle", zoom=2.0, fraction=0.7, res=98, min_res=28))
+    exp = tmp_path / "exp"
+    pred = api.inference(files, export_dir=str(exp))
+    meta = np.load(exp / "exports" / META_FILE)
+    z = meta["kinds"] == KIND_ZOOM
+    assert z.sum() == 4 and pred["depth"].shape == (6, 70, 98)
+    assert np.all(meta["res"][~z] == 98) and np.all(meta["res"][z] == 49)          # normal views define the canvas
+
+
+def test_fit_scale_shift_recovers_scale_and_shift_with_outliers():
+    from da3.enhancements.lens import apply_scale_shift, fit_scale_shift
+
+    rng = np.random.default_rng(0)
+    src = rng.uniform(0.5, 3.0, (60, 80)).astype(np.float32)
+    outlier = rng.random(src.shape) < 0.2                                              # 20% far-off pixels
+    ref = np.where(outlier, rng.uniform(20.0, 30.0, src.shape), 1.9 * src.astype(np.float64) + 0.3)
+    valid = np.ones_like(src, bool)
+    valid[:, :5] = False
+    fit = fit_scale_shift(src, ref, valid=valid)
+    assert fit["mode"] == "scale_shift" and abs(fit["a"] - 1.9) < 1e-3 and abs(fit["b"] - 0.3) < 1e-3
+    assert 0.7 < fit["inliers"] <= 1.0
+    out = apply_scale_shift(np.where(valid, src, 0.0), fit)
+    assert np.all(out[:, :5] == 0) and np.allclose(out[:, 5:], 1.9 * src[:, 5:] + 0.3, rtol=1e-4)
+    assert fit_scale_shift(src[:2, :2], ref[:2, :2])["mode"] == "too_few"
+
+
+def test_nested_detail_arm_keeps_padded_cameras_and_exports_more_pixels(tmp_path):
+    from da3.enhancements.lens.adapter import META_FILE, LensAPI
+
+    files = _write_images(tmp_path, n=6)
+    m = tiny_model("da3-small")
+    pad = LensAPI(m, "cpu", spec=LensSpec(arm="canonpad_oracle", zoom=2.0, fraction=0.5, res=98, min_res=28)).predict(files)
+    api = LensAPI(m, "cpu", spec=LensSpec(arm="nest_oracle", zoom=2.0, fraction=0.5, res=98, min_res=28))
+    exp = tmp_path / "exp"
+    pred = api.inference(files, export_dir=str(exp))
+    meta = np.load(exp / "exports" / META_FILE)
+    z = meta["kinds"] == KIND_ZOOM
+    assert np.array_equal(pred["extrinsics"], pad["extrinsics"])                  # cameras: the padded pass's
+    h, w = pred["depth"].shape[1:]
+    assert max(h, w) > 98 and max(h, w) <= 160 + 14                               # res x zoom, capped at the original
+    assert int(meta["passes"]) == 2 and np.isfinite(meta["detail_a"][z]).all() and np.isnan(meta["detail_a"][~z]).all()
+    d = pred["depth"]
+    assert np.all(d[z][:, : h // 8] == 0) and np.all(d[z][:, :, : w // 8] == 0)  # zoomed views: only their crop
+    assert np.all(d[z][:, 3 * h // 8: 5 * h // 8, 3 * w // 8: 5 * w // 8] > 0) and np.all(d[~z] > 0)
+    # intrinsics follow the export size: the same cameras as the padded arm, rescaled
+    sx = w / pad["depth"].shape[2]
+    assert np.allclose(pred["intrinsics"][:, 0, 0], pad["intrinsics"][:, 0, 0] * sx, rtol=0.03)
+
+
+def test_lowres_copy_keeps_the_size_and_drops_the_fine_detail():
+    import cv2
+
+    from da3.enhancements.lens.inference import lowres_copy
+    from da3.io_utils import preprocess_like_official
+
+    photo = np.random.default_rng(0).integers(0, 255, (120, 160, 3), dtype=np.uint8)
+    low = lowres_copy(photo, 56)
+    assert low.shape == photo.shape and low.dtype == np.uint8
+    expected = cv2.resize(preprocess_like_official(photo, 56), (160, 120), interpolation=cv2.INTER_CUBIC)
+    assert np.array_equal(low, expected)                                            # exactly the padded pass's pixels
+    hf = lambda im: np.abs(np.diff(im.astype(np.float64), axis=1)).mean()
+    assert hf(low) < 0.5 * hf(photo)                                                # fine detail gone
+
+
+def test_detail_control_arm_differs_from_d1_only_in_the_zoomed_views(tmp_path):
+    """Plan v3: nestlow_oracle = nest_oracle with the zoomed views' detail input reduced to the padded pixels."""
+    from da3.enhancements.lens.adapter import LensAPI
+    from da3.io_utils import read_rgb
+
+    files = _write_images(tmp_path, n=6)
+    originals = [read_rgb(f) for f in files]
+    m = tiny_model("da3-small")
+    kw = dict(zoom=2.0, fraction=0.5, res=98, min_res=28)
+    pad = LensAPI(m, "cpu", spec=LensSpec(arm="canonpad_oracle", **kw)).run(originals)
+    nest = LensAPI(m, "cpu", spec=LensSpec(arm="nest_oracle", **kw)).run(originals)
+    low = LensAPI(m, "cpu", spec=LensSpec(arm="nestlow_oracle", **kw)).run(originals)
+    z = low["meta"]["kinds"] == KIND_ZOOM
+    assert z.sum() == 3
+    assert np.array_equal(low["pred"]["extrinsics"], pad["pred"]["extrinsics"])            # the padded cameras
+    assert np.array_equal(low["pred"]["intrinsics"], nest["pred"]["intrinsics"])           # same export as D1
+    assert low["pred"]["depth"].shape == nest["pred"]["depth"].shape
+    assert np.array_equal(low["pred"]["depth"][~z], nest["pred"]["depth"][~z])             # normal views unchanged
+    assert not np.array_equal(low["pred"]["depth"][z], nest["pred"]["depth"][z])           # other detail input
+    assert low["meta"]["tokens"] == nest["meta"]["tokens"] and low["meta"]["passes"] == 2  # same tokens
+    assert np.isfinite(low["meta"]["detail_a"][z]).all()
+
+
+def test_nest_into_aligns_the_detail_depth_and_keeps_the_base_cameras():
+    """Photo demo D1: base (P1) gives cameras and scale; detail views take the finer depth, rescaled."""
+    from da3.enhancements.lens import nest_into
+
+    blocks = 3.0 + np.random.default_rng(0).uniform(0.0, 2.0, (20, 30))
+    fine = np.kron(blocks, np.ones((2, 2))).astype(np.float32)                     # 2x2 blocks: exact nearest resample
+    coarse = blocks.astype(np.float32)                                              # base: half resolution
+    K_b = np.array([[30.0, 0.0, 15.0], [0.0, 30.0, 10.0], [0.0, 0.0, 1.0]])
+    w2c = np.tile(np.eye(4)[:3], (2, 1, 1))
+    base = {"depth": [coarse, coarse], "conf": [np.ones_like(coarse)] * 2, "ray": None, "w2c": w2c,
+            "K": np.stack([K_b, K_b]), "hw": [(20, 30), (20, 30)], "time_s": 1.0, "mixed": False}
+    detail = {"depth": [(fine - 0.4) / 1.7, (fine - 0.4) / 1.7], "conf": [2 * np.ones_like(fine)] * 2,
+              "hw": [(40, 60), (40, 60)], "time_s": 2.0}
+    out, fits = nest_into(base, detail, [1])
+    assert set(fits) == {1} and abs(fits[1]["a"] - 1.7) < 1e-3 and abs(fits[1]["b"] - 0.4) < 1e-3
+    assert out["depth"][1].shape == (40, 60) and np.allclose(out["depth"][1], fine, rtol=1e-4)
+    assert np.all(out["conf"][1] == 2.0)                                            # the detail pass's confidence
+    assert out["depth"][0] is coarse and out["hw"] == [(20, 30), (40, 60)]          # view 0 untouched
+    assert np.allclose(out["K"][1], [[60.0, 0.0, 30.0], [0.0, 60.0, 20.0], [0.0, 0.0, 1.0]])
+    assert np.allclose(out["K"][0], K_b) and out["w2c"] is w2c and out["time_s"] == 3.0
+    assert base["hw"] == [(20, 30), (20, 30)] and base["depth"][1] is coarse      # inputs not modified
+
+
+def test_plan_v3_gates_separate_pixels_from_tokens():
+    import importlib.util
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("lens_eval", repo / "scripts" / "lens_eval.py")
+    le = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(le)
+    plan = le.load_plan(repo / "configs" / "lens_analysis_v3.yaml")
+    rng = np.random.default_rng(0)
+
+    def tabs(nest_grad):
+        t = {a: {} for a in ("canonpad_oracle", "nest_oracle", "nestlow_oracle")}
+        for s in range(30):
+            k, e = ("hiroom", f"s{s}"), rng.normal(0, 1e-4)
+            auc = float(rng.uniform(40, 80))
+            for a, g in (("canonpad_oracle", 0.0050), ("nestlow_oracle", 0.0036), ("nest_oracle", nest_grad)):
+                t[a][k] = {"detail_grad_zoom": g + e, "detail_abs_rel_zoom": 0.06 + e, "auc30": auc, "detail_real": True}
+        return t
+
+    g = le.plan_v3_gates("z2_f30", tabs(0.0024), plan)
+    c1 = next(v for n, v in g.items() if n.startswith("C1"))
+    assert c1["result"] == "PASS"
+    assert next(v for n, v in g.items() if n.startswith("C2"))["result"] == "PASS"
+    assert next(v for n, v in g.items() if n.startswith("C3"))["result"] == "PASS"
+    share = next(v for n, v in g.items() if "share" in n)["value"]
+    assert share.startswith("0.4")                                                   # (0.0036-0.0024)/(0.0050-0.0024)
+    assert le.plan_v3_decisions({"da3-small|z2_f30": {"gates": g}}, plan)["da3-small"] == {
+        "real zoom pixels add detail (C1 and C2 PASS, C3 holds)": "PASS"}
+    g0 = le.plan_v3_gates("z2_f30", tabs(0.0036), plan)                              # pixels add nothing
+    assert next(v for n, v in g0.items() if n.startswith("C1"))["result"] in ("FAIL", "INCONCLUSIVE")
+    assert le.plan_v3_gates("z3_f30", tabs(0.0024), plan) == {}                      # not a v3 protocol
+
+
+def test_detail_metrics_are_scale_free_and_see_lost_detail():
+    import cv2
+
+    from da3.enhancements.lens.metrics import detail_metrics
+
+    yy, xx = np.mgrid[0:120, 0:160]
+    gt = (2.0 + 0.5 * np.sin(xx / 3.0) * np.cos(yy / 4.0)).astype(np.float32)      # fine structure
+    same = detail_metrics(3.0 * gt, gt)
+    assert same["abs_rel"] < 1e-6 and same["grad"] < 1e-6 and same["n"] > 1000
+    coarse = cv2.resize(cv2.resize(gt, (40, 30), interpolation=cv2.INTER_AREA), (160, 120), interpolation=cv2.INTER_NEAREST)
+    lost = detail_metrics(coarse, gt)
+    assert lost["grad"] > 10 * max(same["grad"], 1e-6) and lost["abs_rel"] > 0
+    fp = np.zeros_like(gt, bool)
+    fp[40:80, 50:110] = True
+    assert detail_metrics(3.0 * gt, gt, footprint=fp)["n"] <= fp.sum()
+
+
+def test_spec_export_res_roundtrip():
+    s = LensSpec.parse("arm=nest_oracle,zoom=3,fraction=0.3,export_res=1200")
+    assert s.export_res == 1200 and LensSpec.parse(s.to_text()) == s and s.protocol_id == "z3_f30"
+    with pytest.raises(ValueError):
+        LensSpec.parse("arm=nest_oracle,export_res=-1")
 
 
 def test_posed_mode_is_rejected(tmp_path):

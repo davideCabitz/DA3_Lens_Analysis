@@ -8,6 +8,7 @@ its own resolution, in one pass, with the mixed-resolution routing of enhancemen
 orientations keep their native aspect ratio (no centre-crop to a common size).
 """
 
+from .detail import apply_scale_shift, fit_scale_shift, nest_into
 from .geometry import (
     KIND_NAMES,
     KIND_NORMAL,
@@ -23,6 +24,7 @@ from .geometry import (
 )
 from .plan import (
     ARMS,
+    NEST_ARMS,
     LensSpec,
     assign_kinds,
     canonical_resolutions,
@@ -33,7 +35,8 @@ from .plan import (
 )
 
 __all__ = [
-    "ARMS", "KIND_NAMES", "KIND_NORMAL", "KIND_PORTRAIT", "KIND_ZOOM", "AxisAffine", "Capture", "LensSpec",
-    "assign_kinds", "canonical_resolutions", "captures_for", "exif_focal_px", "identity_capture",
+    "ARMS", "NEST_ARMS", "KIND_NAMES", "KIND_NORMAL", "KIND_PORTRAIT", "KIND_ZOOM", "AxisAffine", "Capture", "LensSpec",
+    "apply_scale_shift", "assign_kinds", "canonical_resolutions", "captures_for", "exif_focal_px", "fit_scale_shift",
+    "identity_capture", "nest_into",
     "kappa_from_captures", "portrait_capture", "reference_kappa", "transform_K", "warp_to", "zoom_capture",
 ]

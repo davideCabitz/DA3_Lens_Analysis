@@ -83,8 +83,14 @@ Top 3 from the multi-agent study (docs/da3_enhancement_report.md §4–5). Run t
   - [x] photo demo run, fountain with zoom (2026-11-29, DA3-Base, 46 photos 0.5x / 1x / 2x, COLMAP 46/46): P1 AUC@30
         44.3 -> 55.3, camera error -37% (0.5x -64%, 1x -37%, 2x +25%); released already reads real 2x (sees ~1.74x);
         D1 neutral. LENS.md §12 "Photo demo", report §4.4
-  - [ ] exploratory arm `lens_up` (upward-only P1) + DA3-Small on the same photos (one demo session)
-  - [ ] fresh photo set (a building, >= 3 photos at 0.5x and at 2x) for the U1-U3 confirmation (LENS.md §10)
+  - [x] `lens_up` + DA3-Small / Base / Large on the same photos (2026-11-29, conf 50): real 2x perceived as 1.53x /
+        1.72x / 1.92x (synthetic: 1.08x); P1 helps Base, mixed for Large, hurts Small; `lens_up` dropped (fails U3 on
+        its design set, Small collapses); D1 no gain; sky removed. LENS.md §12 "Photo demo, three models"
+  - [-] fresh photo set for U1-U3: not needed (`lens_up` dropped)
+  - [x] Blender (DA3-Large): released visually better than detail (ghosted statue top) -> cause: P1 head focal for
+        0.5x / 2x (1.25 / 0.52). Post-hoc arms `lens_k` / `detail_k` (EXIF focal lengths, no extra pass), criteria
+        K1-K3 fixed in LENS.md §10 before the run
+  - [!] demo run with all three models (`lens_k`, `detail_k`) -> send `compare/summary.md` of each model + log
   - [ ] `--focal-source da3` on real photos (P1 without EXIF)
   - [ ] D1 variant: detail pass in DA3's pose-conditioned mode (paper Sec. 3.2)
   - [ ] D2: PnPf zoom estimate for unlabeled zoom (gate: L4 criterion)

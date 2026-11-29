@@ -3,9 +3,9 @@
   python scripts/lens_demo.py --images /kaggle/input/trento/building --out /kaggle/working/lens_demo/da3-base \
       --weights official:da3-base [--colmap /kaggle/working/lens_demo/colmap/colmap_cameras.json]
 
-Five reconstructions of one photo set (docs/LENS.md §8), each in the layout of scripts/infer.py
+Up to six reconstructions of one photo set (docs/LENS.md §8), each in the layout of scripts/infer.py
 (depth/, conf/, ray/, cameras.json, points.ply, mesh.glb, transforms.json, colmap/, images/,
-preview.png, blender_import.py) plus a zip for Blender. All five use the SAME model:
+preview.png, blender_import.py) plus a zip for Blender. All use the SAME model:
 
   released  scripts/infer.py unchanged: every photo at 504 px, centre-cropped to one common size
             (portrait and landscape photos together lose their top / sides)
@@ -18,8 +18,11 @@ preview.png, blender_import.py) plus a zip for Blender. All five use the SAME mo
             below 504 px by `lens`) takes its depth from the `orient` pass instead, where it keeps its full
             angular resolution, aligned to its `lens` depth by a robust scale and shift (paper Sec. 4.2
             Eq. 8). No extra forward pass. Identical to `lens` when no photo is zoomed
-  lens_up   exploratory (docs/LENS.md §10, chosen after the fountain demo): upward-only P1. Wider photos are
-            enlarged to equal angular resolution, zoomed photos stay at 504 px as in `released`; one pass
+  lens_k    post-hoc (docs/LENS.md §10): `lens` with the focal lengths EXIF implies. At equal angular
+  detail_k  resolution the camera head gives every photo about the same field of view (2x photos at half their
+            focal length); here f_i / L_i = s * kappa_i with one scale s from DA3's reference-lens focal. Same
+            depth and camera poses as `lens` / `detail`, no forward pass. Needs EXIF and more than one lens
+  lens_up   dropped (docs/LENS.md §10): upward-only P1, only with --lens-up
 
   --plan-only  reads the photos and their EXIF only (no model): lens per photo, planned resolution,
                which photos D1 refines, and warnings (missing EXIF, HEIC files, a single lens)
@@ -288,6 +291,10 @@ def compare(arms: dict, names, groups, colmap: dict | None, orig_hws, res_by_arm
             per_lens.setdefault(groups[i], (res_by_arm["lens"][i], res_by_arm["lens_up"][i]))
         md.append("\n`lens_up` (exploratory, upward-only P1; LENS.md §10): resolution per lens, lens → lens_up: "
                   + ", ".join(f"{g}: {a} → {b} px" for g, (a, b) in sorted(per_lens.items())))
+    if "lens_k" in arms:
+        md.append("\n`lens_k` / `detail_k`: the depth and camera poses of `lens` / `detail` (identical pose rows), with "
+                  "the focal lengths EXIF implies; their reprojection and focal-ratio columns show the effect of the "
+                  "focal lengths alone.")
     if "detail" in arms:
         md.append("\n`detail` keeps the cameras of `lens` (its pose rows are identical by construction); only the zoomed "
                   "photos' depth changes.")
@@ -427,6 +434,8 @@ def main():
     ap.add_argument("--mesh", choices=["tsdf", "depth", "none"], default="tsdf")
     ap.add_argument("--stride", type=int, default=4, help="pixel stride of the reprojection-consistency metric")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--lens-up", action="store_true",
+                    help="also run the dropped exploratory arm lens_up (upward-only P1; one more forward pass)")
     ap.add_argument("--plan-only", action="store_true",
                     help="only read the photos and their EXIF: lens per photo, planned resolution, warnings (no model)")
     args = ap.parse_args()
@@ -507,29 +516,47 @@ def main():
         imgs_d, res_d, note_d = imgs_l, res_l, "no zoomed photo: identical to lens"
     write_arm(out / "detail", names, imgs_d, res_d, args, setting, note_d)
 
-    # ---- lens_up (exploratory, LENS.md §10): upward-only P1, wide photos enlarged, zoomed photos kept at args.res
-    from da3.enhancements.lens import upward_only
+    # ---- lens_k / detail_k (post-hoc, LENS.md §10): the same depth and camera poses as lens / detail, but the focal
+    # lengths EXIF implies (one scale from DA3's own reference-lens focal); no forward pass
+    from da3.enhancements.lens import exif_consistent_intrinsics, upward_only
 
-    res_up = upward_only(res_list, args.res)
-    if res_up == list(res_list):
-        imgs_u, res_u, note_u = imgs_l, res_l, "no zoomed photo: identical to lens"
-    elif all(r == args.res for r in res_up):
-        imgs_u, res_u, note_u = imgs_o, res_o, "no photo wider than the reference: identical to orient"
+    arm_names = ["released", "orient", "lens", "detail"]
+    k_scale = None
+    if source.startswith("EXIF") and res_l is not res_o:
+        k_ref = reference_kappa(kappa)
+        ref_views = [i for i in range(len(names)) if abs(np.log(kappa[i] / k_ref)) <= np.log1p(args.deadband)]
+        for base_arm, imgs_b, res_b in (("lens", imgs_l, res_l), ("detail", imgs_d, res_d)):
+            K_new, k_scale = exif_consistent_intrinsics(res_b["K"], res_b["hw"], kappa, ref_views)
+            write_arm(out / f"{base_arm}_k", names, imgs_b, dict(res_b, K=K_new), args, setting,
+                      f"{base_arm} with EXIF-consistent focal lengths (scale {k_scale:.4f} from DA3's "
+                      f"{len(ref_views)} reference-lens photos); same depth and camera poses as {base_arm}")
+            arm_names.append(f"{base_arm}_k")
     else:
-        imgs_u = [preprocess_like_official(im, r) for im, r in zip(originals, res_up)]
-        res_u = forward_views(model, imgs_u, args.device, ref_strategy=ref_strategy, keep_ray=True)
-        note_u = (f"upward-only P1 (exploratory): wider photos at equal angular resolution (focal from {source}), "
-                  f"zoomed photos at {args.res} px as released")
-    write_arm(out / "lens_up", names, imgs_u, res_u, args, setting, note_u)
+        print("[lens_demo] lens_k / detail_k skipped: they need EXIF focal lengths and more than one lens")
+
+    # ---- lens_up (exploratory, dropped 2026-11-29: LENS.md §10; only with --lens-up)
+    res_up = upward_only(res_list, args.res)
+    if args.lens_up:
+        if res_up == list(res_list):
+            imgs_u, res_u, note_u = imgs_l, res_l, "no zoomed photo: identical to lens"
+        elif all(r == args.res for r in res_up):
+            imgs_u, res_u, note_u = imgs_o, res_o, "no photo wider than the reference: identical to orient"
+        else:
+            imgs_u = [preprocess_like_official(im, r) for im, r in zip(originals, res_up)]
+            res_u = forward_views(model, imgs_u, args.device, ref_strategy=ref_strategy, keep_ray=True)
+            note_u = (f"upward-only P1 (exploratory): wider photos at equal angular resolution (focal from {source}), "
+                      f"zoomed photos at {args.res} px as released")
+        write_arm(out / "lens_up", names, imgs_u, res_u, args, setting, note_u)
+        arm_names.append("lens_up")
 
     plan = [{"file": n, "hw": list(orig_hws[i]), "exif_f35mm": f35[i], "lens": groups[i], "relative_zoom": z_rel[i],
              "res_lens": res_list[i], "res_lens_up": res_up[i], "processed_hw_lens": list(imgs_l[i].shape[:2]),
              "processed_hw_orient": list(imgs_o[i].shape[:2]), "detail_fit": fits.get(i)} for i, n in enumerate(names)]
-    (out / "plan.json").write_text(json.dumps({"focal_source": source, "deadband": args.deadband, "views": plan},
-                                              indent=2, default=float))
+    (out / "plan.json").write_text(json.dumps({"focal_source": source, "deadband": args.deadband,
+                                               "exif_focal_scale": k_scale, "views": plan}, indent=2, default=float))
 
     colmap = json.loads(Path(args.colmap).read_text()) if args.colmap and Path(args.colmap).exists() else None
-    arms = {a: load_arm(out / a) for a in ("released", "orient", "lens", "detail", "lens_up")}
+    arms = {a: load_arm(out / a) for a in arm_names}
     compare(arms, names, groups, colmap, orig_hws, {"lens": res_list, "lens_up": res_up, "zoom": z_rel,
                                                     "detail_fits": fits}, out / "compare", args)
     print(f"[lens_demo] done in {time.time() - t0:.0f} s; focal source: {source}; outputs in {out}")

@@ -146,6 +146,18 @@ all portrait.
 D1 scales of the six 2× photos: median 1.11 (0.87–1.30), with 51–70% inliers. The statue set without zoom (34 photos,
 one lens) is discussed in §6.
 
+**Same photos, all three models** (`--conf-percentile 50`; full tables in LENS.md §12 "Photo demo, three models"):
+
+| Model | Arm | AUC@30 | camera-centre error | 14 / 24 / 48 mm | perceived real 2× (released) |
+|---|---|---|---|---|---|
+| Small | released → lens | 62.4 → 57.4 | 0.115 → 0.160 | 0.190 / 0.079 / 0.272 → 0.175 / 0.157 / 0.246 | 1.53× |
+| Base | released → lens | 44.3 → 55.3 | 0.178 → 0.112 | 0.343 / 0.172 / 0.295 → 0.125 / 0.108 / 0.368 | 1.72× |
+| Large | released → lens | 80.9 → 91.9 | 0.016 → 0.012 | 0.031 / 0.015 / 0.031 → 0.049 / 0.009 / 0.038 | 1.92× |
+
+- On the benchmark's synthetic 2×, DA3-Small perceives 1.08×.
+- `lens_up` collapses with Small (AUC@30 25.9) and never beats `lens` overall, so it is dropped.
+- `detail` (D1) worsens reprojection slightly for every model.
+
 ### 4.5 Plan v2 (pre-registered after v1, before these runs; SHA-256 511d60e7bbd0)
 
 Checks: 70 unit tests. Parity PASS for all six arms (with no zoomed view `nest_oracle` is also bit-identical; with zoom,
@@ -247,6 +259,16 @@ instead of 3.3 s per scene.
      here vs DA3-Small on the benchmark.
    - An "upward-only" P1 (`lens_up`) follows from this. It was chosen after seeing these photos, so it is exploratory
      until a fresh photo set confirms it (criteria U1–U3, fixed in LENS.md §10 before any `lens_up` result).
+10. **With all three models (same photos): real lenses are much easier than synthetic zoom, and P1's real-photo
+    benefit depends on the model.**
+    - The released camera head perceives a real 2× as 1.53× (Small), 1.72× (Base) and 1.92× (Large), against 1.08×
+      for the synthetic 2× (Small). The benchmark's crop-and-upsample zoom overstates the problem, and DA3-Large is
+      already almost lens-consistent on real photos.
+    - P1 helps Base, gives Large higher pose AUC but slightly worse 0.5× / 2× cameras, and hurts Small.
+    - `lens_up` fails on its own design set and is dropped. D1 does not improve depth consistency.
+    - Honest summary for enhancement #4: a large, reproducible failure on the synthetic mixed-lens benchmark that P1
+      largely fixes with the true zoom. On real iPhone lenses the failure is much smaller, shrinks with model size,
+      and P1's benefit is not consistent across models.
 
 ## 6. Limitations and honest claims
 

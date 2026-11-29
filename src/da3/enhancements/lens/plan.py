@@ -190,6 +190,29 @@ def upward_only(res_list, res: int = 504) -> list[int]:
     return [max(int(r), int(res)) for r in res_list]
 
 
+def exif_consistent_intrinsics(K, hws, kappa, ref_views) -> tuple[np.ndarray, float]:
+    """Intrinsics with the focal lengths EXIF implies, for the `lens_k` / `detail_k` demo arms (docs/LENS.md §10).
+
+    At equal angular resolution every photo looks like a normal-FOV photo to DA3's camera head, so it predicts about
+    the same field of view for all of them (fountain demo: 2x photos at 0.52 of their focal length). P1 knows the
+    relative zoom from EXIF anyway, so it is used here as well: f_i / L_i = s * kappa_i for every view (L_i = the
+    view's longest side in its processed pixels), with ONE scale s from DA3 itself, the median over `ref_views`
+    (the reference-lens photos, whose focal length the head reads well) of the predicted f / L / kappa. Principal
+    points and the predicted fx / fy ratio are kept. Returns (K (N, 3, 3), s)."""
+    K = np.asarray(K, np.float64)
+    kp = np.array([0.5 * (k[0, 0] + k[1, 1]) / max(hw) for k, hw in zip(K, hws)], np.float64)
+    kappa = np.asarray(kappa, np.float64)
+    ref_views = [int(i) for i in ref_views]
+    if not ref_views or not np.isfinite(kp).all() or (kp <= 0).any():
+        raise ValueError("exif_consistent_intrinsics needs reference views and positive predicted focal lengths")
+    s = float(np.median(kp[ref_views] / kappa[ref_views]))
+    c = s * kappa / kp
+    out = K.copy()
+    out[:, 0, 0] *= c
+    out[:, 1, 1] *= c
+    return out, s
+
+
 def kappa_from_captures(caps) -> np.ndarray:
     """Oracle kappa of every photo: the source camera's focal length is common to all views of a scene
     (one camera), so kappa_i is proportional to focal_scale_i / longest side of photo i."""

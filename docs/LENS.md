@@ -25,6 +25,19 @@ Novelty update: the zoom = "moving closer" effect was published for *monocular* 
 - Next: an exploratory "upward-only" P1 (`lens_up`: enlarge wide photos, never shrink zoomed ones). It was designed
   on this photo set, so it is to be confirmed on a fresh set with criteria fixed in §10.
 
+**Same photos with DA3-Small, Base and Large (2026-11-29, `--conf-percentile 50`; §12 "Photo demo, three models"):**
+- The mixed-lens problem is **much smaller on real lenses** and shrinks with model size. The released camera head
+  sees a real 2× as 1.53× (Small), 1.72× (Base) and 1.92× (Large); a synthetic 2× as 1.08× (Small). Large reads all
+  three iPhone lenses almost exactly.
+- **P1's effect on real photos depends on the model:**
+  - Base: clearly better (AUC@30 +11.0, camera error −37%);
+  - Large: pose AUC up, but its 0.5× / 2× cameras and depth slightly worse, all errors tiny;
+  - Small: worse (AUC@30 −5.0, camera error +39%).
+- `lens_up` fails on the very set it was designed on (Small collapses, U3 fails for all three models), so it is
+  dropped.
+- D1 never improves depth consistency on real photos.
+- The 50th-percentile filter removes the 0.5× sky (0%).
+
 Training-free, on the released weights (setting **[official]**). Write-up:
 [reports/enhancement_4_lens.md](../reports/enhancement_4_lens.md). How to run: [ENHANCEMENTS_RUNBOOK.md](ENHANCEMENTS_RUNBOOK.md)
 §3c. Statistics pre-registered in `configs/lens_analysis.yaml` (§6), fixed before any run.
@@ -222,6 +235,9 @@ address multi-view sets, poses or fusion (as far as its abstract shows; re-check
   - Wide photos are enlarged to equal angular resolution; zoomed photos stay at 504 px as in `released`.
   - Same model, one pass.
   - Identical to `lens` when no photo is zoomed, and to `orient` when none is wider than the reference.
+  - Dropped the same day: it now runs only with `--lens-up`.
+- `lens_k` / `detail_k` (post-hoc, 2026-11-29, §10): `lens` / `detail` with the focal lengths EXIF implies instead of
+  the camera head's. Same depth and camera poses, no extra pass.
 
 A first `--plan-only` step reads only the EXIF and prints the lens of every photo, the planned resolutions, which
 photos D1 refines, and warnings (HEIC files skipped, missing EXIF, a single lens). Without EXIF, P1 falls back to DA3's
@@ -331,6 +347,28 @@ before the affected results are read. `configs/lens_analysis.yaml` is unchanged.
   - **On the benchmark it adds nothing new:**
     - on z2_f30 (zoomed views only, the 1× views as the reference) it is bit-identical to `native`;
     - on z2_f70 it equals `canon_oracle`, which there only enlarges the wide minority (+17.4 AUC@30, §12).
+  - **Outcome (2026-11-29, same fountain set, three models):** U3 fails for all three models. DA3-Small collapses
+    (AUC@30 25.9). `lens_up` is dropped without a fresh-set test (§12 "Photo demo, three models").
+- **2026-11-29, photo demo: post-hoc arms `lens_k` / `detail_k`, after the Blender check showed the ghosted statue
+  in DA3-Large's `detail` (§12).**
+  - **Cause found:** at equal angular resolution the camera head gives the 0.5× / 2× photos the 1× field of view
+    (focal ratio 1.25 / 0.52 for Large).
+  - **What the arms do:** `lens` / `detail` with the focal lengths EXIF implies,
+    f_i / L_i = s · κ_i (`plan.exif_consistent_intrinsics`).
+    - There is one scale s: the median over the reference-lens photos of DA3's own f / L / κ.
+    - Same depth and camera poses, no forward pass. P1 already uses this EXIF information for the resolutions, so
+      the arms add no new input.
+  - **Fixed before their results (descriptive, same fountain set, so exploratory):**
+    - **K1:** for every model, `lens_k` has lower reprojection disagreement than `lens` on the 0.5× and on the 2×
+      photos (the focal fix works);
+    - **K2:** `lens_k` or `detail_k` has overall reprojection disagreement ≤ `released` (P1 becomes at least
+      neutral on real photos);
+    - **K3:** in Blender (DA3-Large), `detail_k` shows no ghosted statue top.
+  - **Decision:**
+    - if K2 fails for DA3-Small and DA3-Large, enhancement #4 is closed as in §12: P1 is not a general improvement
+      on real photos;
+    - if K1–K3 hold, the EXIF focal lengths become part of P1, to be confirmed on a fresh photo set.
+  - `lens_up` now runs only with `--lens-up`.
 
 ## 11. Code map
 
@@ -497,6 +535,68 @@ identical to `released` here: same orientation and size for every photo.
    - This affects the exported points and mesh only; cameras and every metric above are unchanged.
    - For comparison, the no-zoom statue run with DA3-Large and COLMAP cameras kept 7% of the sky, at 3.75 × the
      median depth (far behind the subject).
+
+### Photo demo, three models (2026-11-29, same 46 fountain photos, `--conf-percentile 50`, COLMAP 46 / 46)
+
+DA3-Base reproduced the earlier run (same numbers to ±0.2), so the pipeline is deterministic enough to compare.
+`orient` = `released` for every model (one orientation and one size); `detail` has the cameras of `lens`.
+
+**Against COLMAP:**
+
+| Model | Arm | AUC@3 | AUC@30 | camera-centre error | 14 mm | 24 mm | 48 mm | focal ratio 14 / 24 / 48 mm |
+|---|---|---|---|---|---|---|---|---|
+| Small | released | 4.9 | **62.4** | **0.115** | 0.190 | **0.079** | 0.272 | 1.45 / 1.15 / 0.88 |
+| | lens | 2.6 | 57.4 | 0.160 | **0.175** | 0.157 | **0.246** | 1.44 / 1.11 / 0.57 |
+| | lens_up | 0.1 | 25.9 | 0.286 | 0.291 | 0.271 | 0.487 | 1.45 / 1.17 / 0.87 |
+| Base | released | 3.0 | 44.3 | 0.178 | 0.343 | 0.172 | 0.295 | 1.26 / 1.09 / 0.94 |
+| | lens | 4.8 | 55.3 | **0.112** | **0.125** | **0.108** | 0.368 | 1.22 / 1.06 / 0.55 |
+| | lens_up | **6.0** | **56.3** | 0.124 | 0.150 | 0.121 | **0.264** | 1.20 / 1.06 / 0.91 |
+| Large | released | 0.6 | 80.9 | 0.016 | 0.031 | 0.015 | 0.031 | 1.04 / 1.05 / 1.01 |
+| | lens | **39.4** | **91.9** | **0.012** | 0.049 | **0.009** | 0.038 | 1.25 / 1.00 / 0.52 |
+| | lens_up | 27.5 | 90.0 | 0.021 | **0.028** | 0.019 | **0.027** | 1.22 / 1.00 / 0.97 |
+
+**Reprojection disagreement** (median %, all / 14 / 24 / 48 mm):
+
+| Model | released | lens | detail | lens_up |
+|---|---|---|---|---|
+| Small | **4.51** / 8.21 / 4.13 / 6.75 | 5.26 / 9.67 / 4.87 / 7.76 | 5.54 | 5.26 / 8.82 / 4.63 / 8.00 |
+| Base | 5.51 / 9.24 / 5.66 / 7.39 | **5.16** / 9.22 / 5.18 / 9.44 | 5.26 | 5.60 / 9.07 / 5.34 / 7.75 |
+| Large | **2.50** / 4.95 / 2.78 / 3.29 | 2.83 / 8.40 / 2.31 / 6.80 | 3.10 | 2.65 / 7.49 / 2.31 / 3.16 |
+
+**D1 scale `a`** (median of the six 2× photos): Small 0.93, Base 1.11, Large 0.92.
+
+**What it means** (one scene; AUC@3 is fragile here, because adjacent cameras on the arc make translation directions
+very sensitive: Large's AUC@3 jumps from 0.6 to 39.4 while its median camera error only goes from 0.016 to 0.012)
+1. **Real lenses are far easier for DA3 than synthetic zoom, and larger models read them better.**
+   - Zoom the released camera head perceives (its focal ratio relative to the 1× photos):
+     - real 2×: Small 1.53×, Base 1.72×, Large 1.92×;
+     - real 0.58×: Small 0.74×, Base 0.67×, Large 0.58×;
+     - synthetic 2× on the benchmark: Small **1.08×**.
+   - Same model (Small), real vs synthetic: the confound of the first demo run is resolved. The blurry crop-and-upsample
+     zoom of the benchmark overstates the problem.
+   - The D1 scales (0.92–1.11) show no "zoom = moving closer" effect on real 2× photos.
+2. **P1 on real photos depends on the model.**
+   - Base: clearly better (AUC@30 +11.0, camera error −37%).
+   - Large: already lens-consistent as released (camera error 1.6% of the scene radius, focal right for every lens).
+     P1 raises pose AUC through the 1× cameras, but its 0.5× / 2× cameras, focal lengths (1.25 / 0.52) and depth
+     consistency get worse.
+   - Small: worse (AUC@30 −5.0, camera error +39%).
+   - No claim that P1 improves real mixed-lens photo sets in general.
+3. **`lens_up` is dropped.** On the set it was designed on it does not meet U3 for any model, and DA3-Small's
+   reconstruction collapses with it (AUC@30 25.9: the arc folds). No fresh-set confirmation is needed.
+4. **D1 adds nothing measurable on real photos:** reprojection is worse than `lens` for all three models (+0.1 to
+   +0.3 points). Only a visual difference in Blender could still argue for it.
+   - **Visual check, DA3-Large in Blender (user, 2026-11-29): `released` is clearly better than `detail`.** `detail`
+     shows a doubled, ghosted statue top and shards around the basin.
+   - Likely cause: the lens / detail arms unproject with the camera head's focal lengths. At equal angular resolution
+     every photo looks like a normal-FOV photo, so the head gives the 2× photos half their focal length (ratio 0.52)
+     and the 0.5× photos 25% too much (1.25). The six 2× close-ups of the statue are then spread over twice their
+     true angle.
+   - Released Large has the right focal length for every lens (1.01–1.05). Its GT-free reprojection disagreement
+     agrees with the eye: 2.50% vs 2.83% (`lens`) and 3.10% (`detail`); 0.5×: 4.95% vs 8.40%, 2×: 3.29% vs 6.80%.
+     The camera-centre error, which does not see focal lengths, had favoured `lens`.
+5. **Sky:** with the 50th-percentile filter, 0% of the 0.5× sky remains for every model and arm (2×: 7–14%, 1×: 3–6%),
+   and 48–85% of the scene stays.
 
 ## 13. Next step (under discussion, 2026-11-27): zoomed photos as *detail*, not noise
 

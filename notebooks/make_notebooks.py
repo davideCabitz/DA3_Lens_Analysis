@@ -753,7 +753,7 @@ prediction is mapped back exactly to the dataset image frame.
 | 3 · analysis | pre-registered gates L1–L4, tables, figures, result records | ~1 min |
 | 3b · plan v2 | padded P1 confirmed on 3 fresh protocols (V1–V3); D1 nested detail views (D1a–D1c) | ~45 min |
 | 3c · plan v3 | D1 token-matched control (C1–C3): do the zoomed views' real extra pixels matter? | ~15 min |
-| 4 · photo demo | your photos: released vs orientation-only vs P1 vs P1 + D1 vs upward-only P1 (+ COLMAP pseudo-GT) | ~15 min / model |
+| 4 · photo demo | your photos: released vs orientation-only vs P1 vs P1 + D1, each P1 arm also with EXIF focal lengths (+ COLMAP pseudo-GT) | ~15 min / model |
 
 **Photo demo only:** set `RUN = {"tests": True, "parity": False, "primary": False, "secondary": False, "analyse": False,
 "v2": False, "v3": False, "demo": True}`, `PHOTOS` and `DEMO_MODELS`; no benchmark data is downloaded (~15 min / model).
@@ -781,8 +781,8 @@ RUN = {"tests": True, "parity": True, "primary": True, "secondary": True, "analy
 V2_D1_RECON = False   # plan v2, part B: also score the TSDF F1 of canonpad / nest on z2_f30 (descriptive, ~40-60 min each)
 PHOTOS = ""            # photo demo: a folder of photos of ONE static scene, e.g. "/kaggle/input/trento-building/photos"
 DEMO_MODELS = ["da3-small", "da3-base"]   # + "da3-large" (CC BY-NC, not parity-checked) for the best quality;
-                       # released / orient / lens / detail / lens_up always run the SAME model: a fair comparison
-                       # per model. Keep da3-small: the benchmark numbers are DA3-Small
+                       # every arm (released / orient / lens / detail / lens_k / detail_k) runs the SAME model: a fair
+                       # comparison per model. Keep da3-small: the benchmark numbers are DA3-Small
 DEMO_ARGS = "--conf-percentile 50"   # extra lens_demo.py options, the same for every arm. Exports only (points / mesh):
                        # cameras and the comparison metrics do not use it. 50 removes the cloudy sky that DA3 (no sky
                        # head) puts around the subject, mostly in 0.5x photos; 60+ also cuts much of the scene
@@ -1016,15 +1016,16 @@ if RUN.get("v3"):
     md("""### 4 · Photo demo: the same photos, released DA3 vs P1 vs P1 + D1
 Upload the photos of one static scene as a Kaggle dataset (keep the **original files with EXIF**, not photos sent
 through a messaging app) and set `PHOTOS`. Best shown with a mix of lenses: most photos at 1× (portrait and landscape),
-some at 2–3× of details, some at 0.5× (capture recipe in `docs/LENS.md` §8). Five reconstructions per model, all with
+some at 2–3× of details, some at 0.5× (capture recipe in `docs/LENS.md` §8). Six reconstructions per model, all with
 the same model: **released** (`infer.py` unchanged: centre-crop to one size), **orient** (native aspect ratio only),
-**lens** (P1: equal angular resolution, focal lengths from EXIF), **detail** (P1 + D1: the zoomed photos' depth at full
-resolution, aligned to P1; same cameras as lens), **lens_up** (exploratory, upward-only P1: wide photos enlarged,
-zoomed photos kept at 504 px; LENS.md §10). Without ground truth: reprojection consistency (GT-free), pose /
-camera-centre / focal accuracy against COLMAP (pseudo ground truth, classical SfM on the full photos), and per zoomed
-photo the scale D1 had to correct. The first step only reads the EXIF (`--plan-only`): check its warnings before the
-GPU runs. Blender packages: `lens/demo/<model>/{released,orient,lens,detail,lens_up}.zip` (unzip each one: the
-Blender scripts are inside)."""),
+**lens** (P1: equal angular resolution, EXIF zoom), **detail** (P1 + D1: the zoomed photos' depth at full resolution,
+aligned to P1; same cameras as lens), **lens_k** / **detail_k** (the same with the focal lengths EXIF implies instead
+of the camera head's, which P1 gets wrong for 0.5× / 2× photos; no extra pass; LENS.md §10). `--lens-up` in
+`DEMO_ARGS` adds the dropped `lens_up` arm. Without ground truth: reprojection consistency (GT-free; the best match to
+what Blender shows), pose / camera-centre / focal accuracy against COLMAP (pseudo ground truth, classical SfM on the
+full photos), and per zoomed photo the scale D1 had to correct. The first step only reads the EXIF (`--plan-only`):
+check its warnings before the GPU runs. Blender packages: `lens/demo/<model>/<arm>.zip` (unzip each one: the Blender
+scripts are inside)."""),
     code('''DEMO = f"{OUT}/demo"
 if RUN["demo"] and PHOTOS:
     os.makedirs(DEMO, exist_ok=True)
@@ -1058,7 +1059,7 @@ if RUN["demo"] and PHOTOS:
 elif RUN["demo"]:
     print("set PHOTOS to run the photo demo")'''),
     md("### 5 · Save: download `lens_results.zip`, copy `lens/results/*` into the repo's `experiments/results/`, commit"),
-    code('''!cd /kaggle/working && rm -f lens_results.zip && zip -qr lens_results.zip lens -x "lens/demo/*/released/*" "lens/demo/*/orient/*" "lens/demo/*/lens/*" "lens/demo/*/detail/*" "lens/demo/*/lens_up/*" "lens/demo/colmap/*" && ls -la lens_results.zip
+    code('''!cd /kaggle/working && rm -f lens_results.zip && zip -qr lens_results.zip lens -x "lens/demo/*/released/*" "lens/demo/*/orient/*" "lens/demo/*/lens/*" "lens/demo/*/detail/*" "lens/demo/*/lens_up/*" "lens/demo/*/lens_k/*" "lens/demo/*/detail_k/*" "lens/demo/colmap/*" && ls -la lens_results.zip
 !ls -la {OUT}/demo/*/*.zip 2>/dev/null   # Blender packages of the photo demo (inside lens_results.zip, or one by one)
 !find {RESULTS} -name "*.json" | sort'''),
 ]

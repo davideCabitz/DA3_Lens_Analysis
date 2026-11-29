@@ -319,6 +319,27 @@ def test_upward_only_plan_enlarges_wide_photos_and_never_shrinks_zoomed_ones():
     assert upward_only([504, 504], 504) == [504, 504]                                # single lens: released / orient
 
 
+def test_exif_consistent_intrinsics_fix_the_focal_the_head_gets_wrong():
+    """Fountain-like: P1 views at 864 / 504 / 252 px; the head gives every view the 1x field of view."""
+    from da3.enhancements.lens import exif_consistent_intrinsics
+
+    hws = [(864, 648), (504, 378), (504, 378), (252, 189)]                         # 0.5x, 1x, 1x, 2x (portrait)
+    kappa = np.array([14.0, 24.0, 24.0, 48.0]) / 43.27
+    fov = 0.80                                                                       # head: f / L = 0.80 for all
+    K = np.stack([np.array([[fov * max(hw), 0.0, hw[1] / 2], [0.0, 1.02 * fov * max(hw), hw[0] / 2], [0, 0, 1.0]])
+                  for hw in hws])
+    K[2, 0, 0] *= 1.10                                                               # one 1x view slightly off
+    K_new, s = exif_consistent_intrinsics(K, hws, kappa, ref_views=[1, 2])
+    f_over_L = np.array([0.5 * (k[0, 0] + k[1, 1]) / max(hw) for k, hw in zip(K_new, hws)])
+    assert np.allclose(f_over_L / kappa, s)                                          # every view follows EXIF
+    assert np.isclose(f_over_L[3] / f_over_L[1], 2.0) and np.isclose(f_over_L[0] / f_over_L[1], 14 / 24)
+    assert np.isclose(s, np.median([0.5 * (K[i, 0, 0] + K[i, 1, 1]) / 504 / kappa[i] for i in (1, 2)]))
+    assert np.allclose(K_new[:, :, 2], K[:, :, 2])                                   # principal points kept
+    assert np.allclose(K_new[:, 1, 1] / K_new[:, 0, 0], K[:, 1, 1] / K[:, 0, 0])     # fx / fy ratio kept
+    with pytest.raises(ValueError):
+        exif_consistent_intrinsics(K, hws, kappa, ref_views=[])
+
+
 def test_find_image_folder_descends_into_the_upload_folder_and_explains_failures(tmp_path):
     from da3.io_utils import find_image_folder
 

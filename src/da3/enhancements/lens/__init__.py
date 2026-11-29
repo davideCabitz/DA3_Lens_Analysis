@@ -29,6 +29,7 @@ from .plan import (
     assign_kinds,
     canonical_resolutions,
     captures_for,
+    exif_consistent_intrinsics,
     exif_focal_px,
     kappa_from_captures,
     reference_kappa,
@@ -37,7 +38,7 @@ from .plan import (
 
 __all__ = [
     "ARMS", "NEST_ARMS", "KIND_NAMES", "KIND_NORMAL", "KIND_PORTRAIT", "KIND_ZOOM", "AxisAffine", "Capture", "LensSpec",
-    "apply_scale_shift", "assign_kinds", "canonical_resolutions", "captures_for", "exif_focal_px", "fit_scale_shift",
+    "apply_scale_shift", "assign_kinds", "canonical_resolutions", "captures_for", "exif_consistent_intrinsics", "exif_focal_px", "fit_scale_shift",
     "identity_capture", "nest_into",
     "kappa_from_captures", "portrait_capture", "reference_kappa", "transform_K", "upward_only", "warp_to", "zoom_capture",
 ]

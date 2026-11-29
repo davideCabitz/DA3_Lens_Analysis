@@ -84,8 +84,11 @@ for translation); H_ang fails at 3× on a few scenes; D1 nested detail (`nest_or
 scene). Implemented 2026-11-29, waiting for Kaggle: token-matched D1 control (arm `nestlow_oracle`, `configs/lens_analysis_v3.yaml`,
 notebook 10 part 3c) and the photo demo arm `detail` (P1 + D1, `lens_demo.py`, EXIF check `--plan-only`).
 Photo demo 2026-11-29 (fountain, 46 iPhone photos 0.5x/1x/2x, DA3-Base, COLMAP 46/46): P1 AUC@30 44.3 -> 55.3, camera error
--37%, gain from the 0.5x / 1x photos, 2x worse (released already reads real 2x); exploratory arm `lens_up` (upward-only P1)
-to be confirmed on a fresh photo set (criteria U1-U3, LENS.md §10).
+-37%, gain from the 0.5x / 1x photos, 2x worse (released already reads real 2x). Same photos with Small / Base / Large:
+real 2x perceived as 1.53x / 1.72x / 1.92x (synthetic 2x: 1.08x) -> the benchmark overstates the problem; P1 helps Base,
+mixed for Large, hurts Small; exploratory `lens_up` dropped; D1 no gain on real photos (LENS.md §12). Blender: released Large
+looks better than detail (P1's head focal for 0.5x / 2x is wrong) -> post-hoc arms `lens_k` / `detail_k` (EXIF focal lengths),
+criteria K1-K3 in LENS.md §10, waiting for Kaggle.
 
 ## Repository layout
 

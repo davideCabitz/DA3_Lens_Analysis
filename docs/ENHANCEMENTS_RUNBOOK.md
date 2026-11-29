@@ -274,7 +274,8 @@ Plan, hypothesis, novelty and the pre-registered gates: [LENS.md](LENS.md) (cons
      Then COLMAP (pseudo ground truth) and, per model, the four arms released / orient / lens / detail, all with the
      same model. ~15 min per model.
    - **Download:** `lens_results.zip`. It contains `lens/demo/<model>/compare/` (summary, figures) and the Blender
-     packages `lens/demo/<model>/{released,orient,lens,detail,lens_up}.zip`. Send `compare/summary.md` and the run log.
+     packages `lens/demo/<model>/{released,orient,lens,detail,lens_k,detail_k}.zip`. Send `compare/summary.md` and the
+     run log.
    - **Blender:** unzip each package into its own folder first. `blender_import.py` and `blender_turntable.py` are
      inside every package, not next to it. Then in Blender: Scripting → Open → `blender_import.py` from that folder →
      Run Script.

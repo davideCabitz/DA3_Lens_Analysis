@@ -1,0 +1,474 @@
+{
+  "schema": "da3-result/1",
+  "enhancement": "self_audit",
+  "variant": "audit_metrics",
+  "tag": "sa_da3-small_hiroom-7scenes-dtu64__self_audit",
+  "setting": "official",
+  "weights": "official:da3-small",
+  "protocol": {
+    "datasets": [
+      "7scenes",
+      "dtu64",
+      "hiroom"
+    ],
+    "scenes": "all",
+    "max_frames": 100,
+    "modes": [
+      "pose",
+      "recon_unposed"
+    ],
+    "ref_view_strategy": "first"
+  },
+  "sec6": {},
+  "sec6_per_scene": {},
+  "extra": {
+    "failure_detection": {
+      "7Scenes \u00b7 DA3 confidence (original)": {
+        "views": 700,
+        "AUROC>15\u00b0": NaN,
+        "AUROC>5\u00b0": 0.794162965648509,
+        "Spearman": 0.46620960797596583,
+        "AURC (deg)": 4.3038756129893905,
+        "gross failures": 0
+      },
+      "7Scenes \u00b7 Self-Audit": {
+        "views": 700,
+        "AUROC>15\u00b0": NaN,
+        "AUROC>5\u00b0": 0.8359769177316535,
+        "Spearman": 0.2926420411573927,
+        "AURC (deg)": 4.8426325324417405
+      },
+      "7Scenes \u00b7 Self-Audit w/o E_c residual": {
+        "views": 700,
+        "AUROC>15\u00b0": NaN,
+        "AUROC>5\u00b0": 0.796640381884649,
+        "Spearman": 0.29462888496658757,
+        "AURC (deg)": 4.718300588026273
+      },
+      "7Scenes \u00b7 oracle (sorted by true error)": {
+        "views": 700,
+        "AURC (deg)": 3.349761381002879
+      },
+      "DTU-64 \u00b7 DA3 confidence (original)": {
+        "views": 727,
+        "AUROC>15\u00b0": NaN,
+        "AUROC>5\u00b0": 0.6634349030470914,
+        "Spearman": 0.2558667068769691,
+        "AURC (deg)": 2.595812955981406,
+        "gross failures": 0
+      },
+      "DTU-64 \u00b7 Self-Audit": {
+        "views": 727,
+        "AUROC>15\u00b0": NaN,
+        "AUROC>5\u00b0": 0.83601108033241,
+        "Spearman": 0.32503677039339196,
+        "AURC (deg)": 2.560565750121345
+      },
+      "DTU-64 \u00b7 Self-Audit w/o E_c residual": {
+        "views": 727,
+        "AUROC>15\u00b0": NaN,
+        "AUROC>5\u00b0": 0.8290858725761773,
+        "Spearman": 0.31401865206907603,
+        "AURC (deg)": 2.565297233726621
+      },
+      "DTU-64 \u00b7 oracle (sorted by true error)": {
+        "views": 727,
+        "AURC (deg)": 2.135087324262569
+      },
+      "HiRoom \u00b7 DA3 confidence (original)": {
+        "views": 400,
+        "AUROC>15\u00b0": 0.8831658291457286,
+        "AUROC>5\u00b0": 0.8978472222222222,
+        "Spearman": 0.4743773338643809,
+        "AURC (deg)": 5.293692914915628,
+        "gross failures": 2
+      },
+      "HiRoom \u00b7 Self-Audit": {
+        "views": 400,
+        "AUROC>15\u00b0": 0.8680904522613065,
+        "AUROC>5\u00b0": 0.8464583333333333,
+        "Spearman": 0.3138853828745464,
+        "AURC (deg)": 5.838336272989995
+      },
+      "HiRoom \u00b7 Self-Audit w/o E_c residual": {
+        "views": 400,
+        "AUROC>15\u00b0": 0.7977386934673367,
+        "AUROC>5\u00b0": 0.8433333333333334,
+        "Spearman": 0.3047533180939587,
+        "AURC (deg)": 5.862225263851715
+      },
+      "HiRoom \u00b7 oracle (sorted by true error)": {
+        "views": 400,
+        "AURC (deg)": 4.047624227300019
+      },
+      "All \u00b7 DA3 confidence (original)": {
+        "views": 1827,
+        "AUROC>15\u00b0": 0.9356164383561644,
+        "AUROC>5\u00b0": 0.8047190930098209,
+        "Spearman": 0.30513109781900033,
+        "AURC (deg)": 3.800324989349378,
+        "gross failures": 2
+      },
+      "All \u00b7 Self-Audit": {
+        "views": 1827,
+        "AUROC>15\u00b0": 0.9709589041095891,
+        "AUROC>5\u00b0": 0.7622520700943578,
+        "Spearman": 0.10905612593831392,
+        "AURC (deg)": 4.30290948452811
+      },
+      "All \u00b7 Self-Audit w/o E_c residual": {
+        "views": 1827,
+        "AUROC>15\u00b0": 0.9438356164383561,
+        "AUROC>5\u00b0": 0.744186886192952,
+        "Spearman": 0.12196331220341418,
+        "AURC (deg)": 4.244760907584226
+      },
+      "All \u00b7 oracle (sorted by true error)": {
+        "views": 1827,
+        "AURC (deg)": 2.7246581368038116
+      }
+    },
+    "signals": {
+      "gap_rot_deg": {
+        "Spearman": 0.3370418176724388,
+        "AUROC>15\u00b0": 1.0,
+        "AUROC>5\u00b0": 0.8195407279029463,
+        "available (%)": 100.0
+      },
+      "gap_center": {
+        "Spearman": 0.39994570793882306,
+        "AUROC>15\u00b0": 0.9701369863013699,
+        "AUROC>5\u00b0": 0.8308359811284421,
+        "available (%)": 100.0
+      },
+      "gap_focal": {
+        "Spearman": 0.12334091383030117,
+        "AUROC>15\u00b0": 0.5536986301369863,
+        "AUROC>5\u00b0": 0.6649937415751974,
+        "available (%)": 100.0
+      },
+      "origin_spread": {
+        "Spearman": 0.5638273770146934,
+        "AUROC>15\u00b0": 0.8876712328767123,
+        "AUROC>5\u00b0": 0.875956816868862,
+        "available (%)": 100.0
+      },
+      "pinhole_resid_deg": {
+        "Spearman": 0.3959291727404786,
+        "AUROC>15\u00b0": 0.9906849315068493,
+        "AUROC>5\u00b0": 0.8474208068553822,
+        "available (%)": 100.0
+      },
+      "neg_logconf_depth_mean": {
+        "Spearman": 0.30513109781900033,
+        "AUROC>15\u00b0": 0.9356164383561644,
+        "AUROC>5\u00b0": 0.8047190930098209,
+        "available (%)": 100.0
+      },
+      "neg_logconf_depth_p10": {
+        "Spearman": -0.052731894721019745,
+        "AUROC>15\u00b0": 0.7235616438356164,
+        "AUROC>5\u00b0": 0.6177275900250337,
+        "available (%)": 100.0
+      },
+      "neg_logconf_ray_mean": {
+        "Spearman": 0.2330220700912494,
+        "AUROC>15\u00b0": 0.9643835616438357,
+        "AUROC>5\u00b0": 0.8378165318698247,
+        "available (%)": 100.0
+      },
+      "reproj_disagree": {
+        "Spearman": 0.3732988207123964,
+        "AUROC>15\u00b0": 0.9906849315068493,
+        "AUROC>5\u00b0": 0.7946669099090882,
+        "available (%)": 99.94526546250684
+      },
+      "ec_depth_change": {
+        "Spearman": 0.35016790881683957,
+        "AUROC>15\u00b0": 0.9501369863013699,
+        "AUROC>5\u00b0": 0.7971066820720201,
+        "available (%)": 100.0
+      },
+      "ec_rot_change_deg": {
+        "Spearman": 0.15780512233059327,
+        "AUROC>15\u00b0": 1.0,
+        "AUROC>5\u00b0": 0.7129669747737338,
+        "available (%)": 100.0
+      },
+      "ec_ray_change_deg": {
+        "Spearman": 0.39371046840598223,
+        "AUROC>15\u00b0": 1.0,
+        "AUROC>5\u00b0": 0.870655208935105,
+        "available (%)": 100.0
+      }
+    },
+    "pose_source": {
+      "7Scenes \u00b7 camera head (original, API default)": {
+        "scenes": 7,
+        "AUC@3": 14.582972582972584,
+        "AUC@30": 78.22010582010581
+      },
+      "7Scenes \u00b7 ray map, official RANSAC (original option)": {
+        "scenes": 7,
+        "AUC@3": 15.826839826839825,
+        "AUC@30": 78.52025012025011
+      },
+      "7Scenes \u00b7 ray map, our DLT": {
+        "scenes": 7,
+        "AUC@3": 12.18951418951419,
+        "AUC@30": 77.6672438672439
+      },
+      "7Scenes \u00b7 Self-Audit per-view choice": {
+        "scenes": 7,
+        "AUC@3": 14.893698893698893,
+        "AUC@30": 78.12409812409811,
+        "views using ray pose (%)": 36.42857142857142
+      },
+      "7Scenes \u00b7 Self-Audit per-view fusion": {
+        "scenes": 7,
+        "AUC@3": 15.800865800865799,
+        "AUC@30": 78.58508898508897
+      },
+      "7Scenes \u00b7 oracle per-view choice (uses GT)": {
+        "scenes": 7,
+        "AUC@3": 16.91390091390091,
+        "AUC@30": 79.1840307840308
+      },
+      "DTU-64 \u00b7 camera head (original, API default)": {
+        "scenes": 13,
+        "AUC@3": 30.806296877725455,
+        "AUC@30": 91.16463893249608
+      },
+      "DTU-64 \u00b7 ray map, official RANSAC (original option)": {
+        "scenes": 13,
+        "AUC@3": 26.90363538577824,
+        "AUC@30": 90.16418105703819
+      },
+      "DTU-64 \u00b7 ray map, our DLT": {
+        "scenes": 13,
+        "AUC@3": 4.923069655212513,
+        "AUC@30": 79.86541732077447
+      },
+      "DTU-64 \u00b7 Self-Audit per-view choice": {
+        "scenes": 13,
+        "AUC@3": 27.02737077737078,
+        "AUC@30": 90.20702511773938,
+        "views using ray pose (%)": 65.04856750392463
+      },
+      "DTU-64 \u00b7 Self-Audit per-view fusion": {
+        "scenes": 13,
+        "AUC@3": 30.051892551892546,
+        "AUC@30": 90.97685548578406
+      },
+      "DTU-64 \u00b7 oracle per-view choice (uses GT)": {
+        "scenes": 13,
+        "AUC@3": 33.16453718239433,
+        "AUC@30": 91.53123001337288
+      },
+      "HiRoom \u00b7 camera head (original, API default)": {
+        "scenes": 30,
+        "AUC@3": 9.66570028702662,
+        "AUC@30": 75.21417873230702
+      },
+      "HiRoom \u00b7 ray map, official RANSAC (original option)": {
+        "scenes": 30,
+        "AUC@3": 10.005317875017699,
+        "AUC@30": 76.56814233545511
+      },
+      "HiRoom \u00b7 ray map, our DLT": {
+        "scenes": 30,
+        "AUC@3": 6.106596917338606,
+        "AUC@30": 72.21108508491287
+      },
+      "HiRoom \u00b7 Self-Audit per-view choice": {
+        "scenes": 30,
+        "AUC@3": 10.402536213995809,
+        "AUC@30": 75.97236659105575,
+        "views using ray pose (%)": 70.54006357867915
+      },
+      "HiRoom \u00b7 Self-Audit per-view fusion": {
+        "scenes": 30,
+        "AUC@3": 10.849534638828844,
+        "AUC@30": 76.32682831544051
+      },
+      "HiRoom \u00b7 oracle per-view choice (uses GT)": {
+        "scenes": 30,
+        "AUC@3": 11.218505471635098,
+        "AUC@30": 77.6068523055825
+      },
+      "All \u00b7 camera head (original, API default)": {
+        "scenes": 50,
+        "AUC@3": 15.85067352204075,
+        "AUC@30": 79.78212817664799
+      },
+      "All \u00b7 ray map, official RANSAC (original option)": {
+        "scenes": 50,
+        "AUC@3": 15.213893501070539,
+        "AUC@30": 80.37640749293803
+      },
+      "All \u00b7 ray map, our DLT": {
+        "scenes": 50,
+        "AUC@3": 6.6504882472904026,
+        "AUC@30": 74.96507369576324
+      },
+      "All \u00b7 Self-Audit per-view choice": {
+        "scenes": 50,
+        "AUC@3": 15.353755975631733,
+        "AUC@30": 79.97462022261944,
+        "views using ray pose (%)": 64.3366656982279
+      },
+      "All \u00b7 Self-Audit per-view fusion": {
+        "scenes": 50,
+        "AUC@3": 16.535334058910585,
+        "AUC@30": 80.45199187348061
+      },
+      "All \u00b7 oracle per-view choice (uses GT)": {
+        "scenes": 50,
+        "AUC@3": 17.721829078349714,
+        "AUC@30": 81.44799549659076
+      }
+    },
+    "depth_uncertainty": {
+      "7Scenes \u00b7 DA3 confidence + GT calibration from other datasets": {
+        "scenes": 7,
+        "coverage@50%": 0.5027657142857143,
+        "|error|@50%": 0.03985571428571428,
+        "coverage@90%": 0.8120664285714286,
+        "|error|@90%": 0.08793357142857143,
+        "NLL": 0.16173031727488033
+      },
+      "7Scenes \u00b7 Self-Audit triple collocation (no GT)": {
+        "scenes": 7,
+        "coverage@50%": 0.3428364285714286,
+        "|error|@50%": 0.15716357142857143,
+        "coverage@90%": 0.6590035714285714,
+        "|error|@90%": 0.2409964285714286,
+        "NLL": 3.7505201416318705
+      },
+      "7Scenes \u00b7 upper bound: per-scene GT fit": {
+        "scenes": 7,
+        "coverage@50%": 0.6647092857142857,
+        "|error|@50%": 0.16470928571428572,
+        "coverage@90%": 0.907002142857143,
+        "|error|@90%": 0.02022071428571429,
+        "NLL": -0.7820171606974656
+      },
+      "7Scenes \u00b7 AUSE of DA3 confidence (same for all)": {
+        "scenes": 7,
+        "AUSE (rel.)": 0.3465432618865415
+      },
+      "HiRoom \u00b7 DA3 confidence + GT calibration from other datasets": {
+        "scenes": 30,
+        "coverage@50%": 0.8107159999999998,
+        "|error|@50%": 0.3107160000000001,
+        "coverage@90%": 0.9669186666666667,
+        "|error|@90%": 0.06708399999999999,
+        "NLL": -1.0902387383737293
+      },
+      "HiRoom \u00b7 Self-Audit triple collocation (no GT)": {
+        "scenes": 30,
+        "coverage@50%": 0.4662994999999999,
+        "|error|@50%": 0.12468083333333334,
+        "coverage@90%": 0.7905005,
+        "|error|@90%": 0.12341750000000001,
+        "NLL": -0.2992216804352689
+      },
+      "HiRoom \u00b7 upper bound: per-scene GT fit": {
+        "scenes": 30,
+        "coverage@50%": 0.5212808333333333,
+        "|error|@50%": 0.06302516666666666,
+        "coverage@90%": 0.8684291666666666,
+        "|error|@90%": 0.035302833333333346,
+        "NLL": -0.8901121929772445
+      },
+      "HiRoom \u00b7 AUSE of DA3 confidence (same for all)": {
+        "scenes": 30,
+        "AUSE (rel.)": 0.3725783575529153
+      },
+      "All \u00b7 DA3 confidence + GT calibration from other datasets": {
+        "scenes": 37,
+        "coverage@50%": 0.7524551351351352,
+        "|error|@50%": 0.2594721621621622,
+        "coverage@90%": 0.937622297297297,
+        "|error|@90%": 0.07102851351351348,
+        "NLL": -0.8533797278456141
+      },
+      "All \u00b7 Self-Audit triple collocation (no GT)": {
+        "scenes": 37,
+        "coverage@50%": 0.44294162162162165,
+        "|error|@50%": 0.1308262162162162,
+        "coverage@90%": 0.7656227027027026,
+        "|error|@90%": 0.14566216216216218,
+        "NLL": 0.4669456913071629
+      },
+      "All \u00b7 upper bound: per-scene GT fit": {
+        "scenes": 37,
+        "coverage@50%": 0.5484159459459459,
+        "|error|@50%": 0.08226270270270271,
+        "coverage@90%": 0.8757267567567568,
+        "|error|@90%": 0.03244945945945947,
+        "NLL": -0.8696617814648538
+      },
+      "All \u00b7 AUSE of DA3 confidence (same for all)": {
+        "scenes": 37,
+        "AUSE (rel.)": 0.367652798913331
+      }
+    },
+    "gates": {
+      "G1 detector signals": {
+        "result": "n.a.",
+        "value": "1/1 datasets; 7Scenes: no gross failures; DTU-64: no gross failures; HiRoom: gap_rot_deg \u03c1=0.54 AUROC=1.00, pinhole_resid_deg \u03c1=0.51 AUROC=0.96",
+        "criterion": "Spearman(head\u2013ray gap or pinhole residual, rotation error) \u2265 0.3 and AUROC(>15\u00b0) \u2265 0.7 on \u2265 2 datasets"
+      },
+      "G2 pose-source choice": {
+        "result": "PASS",
+        "value": "2/3 datasets; 7Scenes: best single 15.8, fused 15.8, oracle 16.9; DTU-64: best single 30.8, fused 30.1, oracle 33.2; HiRoom: best single 10.0, fused 10.8, oracle 11.2",
+        "criterion": "oracle \u2212 better single source \u2265 2 AUC@3, or fusion \u2265 +0.5 AUC@3, on a majority of datasets"
+      },
+      "G3 GT-free calibration (F2)": {
+        "result": "FAIL",
+        "value": "55% of 236 confidence bins within [0.7, 1.4] (HiRoom); median ratio 0.83",
+        "criterion": "triple-collocation sigma / true sigma within 0.7\u20131.4 in \u2265 75% of confidence bins"
+      },
+      "G4 E_c fixed-point residual": {
+        "result": "FAIL",
+        "value": "AUROC(>15\u00b0) 0.971 with vs 0.944 without the E_c signals (\u0394 +0.027)",
+        "criterion": "adding the E_c residual raises the audit AUROC by \u2265 0.03"
+      }
+    },
+    "audit_model": {
+      "all": {
+        "scheme": "leave-one-dataset-out",
+        "coef gap_rot_deg": 0.017238486286432927,
+        "coef gap_center": 0.018460205401396527,
+        "coef gap_focal": -0.03356018405528321,
+        "coef origin_spread": 0.24039606310164388,
+        "coef pinhole_resid_deg": -0.026851294416038268,
+        "coef neg_logconf_depth_mean": 0.16103724389291074,
+        "coef neg_logconf_depth_p10": -0.12978721800146392,
+        "coef neg_logconf_ray_mean": -0.13964332959375603,
+        "coef reproj_disagree": 0.02593416403022163,
+        "coef ec_depth_change": 0.016168724865472793,
+        "coef ec_rot_change_deg": -0.0046236887491034875,
+        "coef ec_ray_change_deg": 0.09845019785526408
+      }
+    }
+  },
+  "baseline_tag": "sa_da3-small_hiroom-7scenes-dtu64",
+  "commit": "7779f8a63b19d0396ddd0cee6070298682d9f708-dirty",
+  "env": {
+    "python": "3.12.16",
+    "torch": "2.15.0+cpu",
+    "platform": "Linux-6.18.55+-x86_64-with-glibc2.39"
+  },
+  "time": "2026-11-26 18:14:05",
+  "notes": "audit fitted leave-one-dataset-out; depth calibration baseline from other datasets; official ray poses missing in 0 scene(s) (DLT used there); replays: sa_da3-small_hiroom-7scenes-dtu64__ray_official, sa_da3-small_hiroom-7scenes-dtu64__ray_dlt, sa_da3-small_hiroom-7scenes-dtu64__audit_select, sa_da3-small_hiroom-7scenes-dtu64__audit_fuse, sa_da3-small_hiroom-7scenes-dtu64__oracle_select",
+  "files": [
+    "/kaggle/working/self_audit/sa_da3-small_hiroom-7scenes-dtu64/risk_coverage.png",
+    "/kaggle/working/self_audit/sa_da3-small_hiroom-7scenes-dtu64/depth_reliability.png",
+    "/kaggle/working/self_audit/sa_da3-small_hiroom-7scenes-dtu64/tc_vs_gt_sigma.png",
+    "/kaggle/working/self_audit/sa_da3-small_hiroom-7scenes-dtu64/audit_coefficients.png",
+    "/kaggle/working/self_audit/sa_da3-small_hiroom-7scenes-dtu64/audit_examples.png",
+    "/kaggle/working/self_audit/sa_da3-small_hiroom-7scenes-dtu64/per_view.csv"
+  ]
+}

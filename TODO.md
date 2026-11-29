@@ -80,6 +80,12 @@ Top 3 from the multi-agent study (docs/da3_enhancement_report.md §4–5). Run t
   - [!] `10_lens` session 4 (plan v3, ~25 min, RESUME_FROM = the v2 output) -> send `lens/v3/summary_v3.md`
   - [x] photo demo: arm `detail` (P1 + D1, `nest_into`) and `--plan-only` EXIF check in `lens_demo.py`; demo-only recipe
         in ENHANCEMENTS_RUNBOOK.md 3d
+  - [x] photo demo run, fountain with zoom (2026-11-29, DA3-Base, 46 photos 0.5x / 1x / 2x, COLMAP 46/46): P1 AUC@30
+        44.3 -> 55.3, camera error -37% (0.5x -64%, 1x -37%, 2x +25%); released already reads real 2x (sees ~1.74x);
+        D1 neutral. LENS.md §12 "Photo demo", report §4.4
+  - [ ] exploratory arm `lens_up` (upward-only P1) + DA3-Small on the same photos (one demo session)
+  - [ ] fresh photo set (a building, >= 3 photos at 0.5x and at 2x) for the U1-U3 confirmation (LENS.md §10)
+  - [ ] `--focal-source da3` on real photos (P1 without EXIF)
   - [ ] D1 variant: detail pass in DA3's pose-conditioned mode (paper Sec. 3.2)
   - [ ] D2: PnPf zoom estimate for unlabeled zoom (gate: L4 criterion)
   - [ ] photo demo: needs a *zoomed* set (same walk + 2-3x details + some 0.5x, JPG with EXIF); the no-zoom statue set is single-lens

@@ -274,7 +274,10 @@ Plan, hypothesis, novelty and the pre-registered gates: [LENS.md](LENS.md) (cons
      Then COLMAP (pseudo ground truth) and, per model, the four arms released / orient / lens / detail, all with the
      same model. ~15 min per model.
    - **Download:** `lens_results.zip`. It contains `lens/demo/<model>/compare/` (summary, figures) and the Blender
-     packages `lens/demo/<model>/{released,orient,lens,detail}.zip`. Send `compare/summary.md` and the run log.
+     packages `lens/demo/<model>/{released,orient,lens,detail,lens_up}.zip`. Send `compare/summary.md` and the run log.
+   - **Blender:** unzip each package into its own folder first. `blender_import.py` and `blender_turntable.py` are
+     inside every package, not next to it. Then in Blender: Scripting → Open → `blender_import.py` from that folder →
+     Run Script.
 4. **What the gates mean:** L1 FAIL = DA3 is already lens-consistent: P1 is not needed and that is the result (report
    it as such, it is still a finding about DA3). L1 PASS + L3 PASS = P1 fixes a real failure of the released model.
    INCONCLUSIVE is reported as INCONCLUSIVE.

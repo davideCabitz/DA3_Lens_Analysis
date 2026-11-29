@@ -308,6 +308,17 @@ def test_nest_into_aligns_the_detail_depth_and_keeps_the_base_cameras():
     assert base["hw"] == [(20, 30), (20, 30)] and base["depth"][1] is coarse      # inputs not modified
 
 
+def test_upward_only_plan_enlarges_wide_photos_and_never_shrinks_zoomed_ones():
+    """lens_up on the fountain's lenses: 14 / 24 / 48 mm with the 24 mm photos as the reference."""
+    from da3.enhancements.lens import upward_only
+
+    kappa = np.array([14.0, 24.0, 24.0, 48.0, 24.0]) / 43.27                       # f35 / diagonal, up to a constant
+    plan = canonical_resolutions(kappa, 504, "median", 0.15, 112, 1008)
+    assert plan == [864, 504, 504, 252, 504]                                        # P1 as the demo ran it
+    assert upward_only(plan, 504) == [864, 504, 504, 504, 504]                       # 2x photo stays at 504
+    assert upward_only([504, 504], 504) == [504, 504]                                # single lens: released / orient
+
+
 def test_find_image_folder_descends_into_the_upload_folder_and_explains_failures(tmp_path):
     from da3.io_utils import find_image_folder
 

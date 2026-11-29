@@ -13,6 +13,18 @@ Novelty update: the zoom = "moving closer" effect was published for *monocular* 
 - D1 nested detail: PASS on the primary protocol 2× (fine-structure error −52%, cameras unchanged). Its
   pre-registered overall decision is n.a., because no benchmark scene qualifies at 3× (§10).
 
+**Photo demo on real lenses (2026-11-29, fountain in Trento, 46 iPhone photos at 0.5× / 1× / 2×, DA3-Base; §12
+"Photo demo"):**
+- P1 with EXIF focal lengths improves the reconstruction against COLMAP: AUC@30 44.3 → 55.3, camera-centre error
+  −37%.
+- The gain comes from the **0.5× ultrawide** photos (camera error −64%) and the 1× photos (−37%).
+- On the **2×** photos P1 is worse (+25%). The released DA3 already reads real 2× zoom fairly well: it sees about
+  1.74× of it, against 1.08× of the synthetic zoom. D1 corrected a scale of only about 1.1 there, not about 1.9.
+- So the synthetic-zoom benchmark probably overstates the telephoto problem (caveat: the benchmark used DA3-Small, the
+  demo DA3-Base).
+- Next: an exploratory "upward-only" P1 (`lens_up`: enlarge wide photos, never shrink zoomed ones). It was designed
+  on this photo set, so it is to be confirmed on a fresh set with criteria fixed in §10.
+
 Training-free, on the released weights (setting **[official]**). Write-up:
 [reports/enhancement_4_lens.md](../reports/enhancement_4_lens.md). How to run: [ENHANCEMENTS_RUNBOOK.md](ENHANCEMENTS_RUNBOOK.md)
 §3c. Statistics pre-registered in `configs/lens_analysis.yaml` (§6), fixed before any run.
@@ -206,6 +218,10 @@ address multi-view sets, poses or fusion (as far as its abstract shows; re-check
 - Unpadded P1 is the base here, not padded:
   - a padded canvas cannot hold portrait and landscape photos together;
   - plan v2 found no overall difference between the two.
+- `lens_up` (exploratory, added 2026-11-29 after the fountain results, §10): upward-only P1.
+  - Wide photos are enlarged to equal angular resolution; zoomed photos stay at 504 px as in `released`.
+  - Same model, one pass.
+  - Identical to `lens` when no photo is zoomed, and to `orient` when none is wider than the reference.
 
 A first `--plan-only` step reads only the EXIF and prints the lens of every photo, the planned resolutions, which
 photos D1 refines, and warnings (HEIC files skipped, missing EXIF, a single lens). Without EXIF, P1 falls back to DA3's
@@ -231,8 +247,14 @@ Each is an `infer.py`-style folder (depth / ray maps, cameras, PLY, GLB, transfo
 
 ## 9. Limitations and honest claims
 
-- **Synthetic zoom on the benchmark.** A crop of a 640 × 480 frame resized up is blurrier than a real telephoto photo
-  (§5 explains why this should not matter for the scale; the photo demo has real lenses).
+- **Synthetic zoom on the benchmark.** A crop of a 640 × 480 frame resized up is blurrier than a real telephoto photo.
+  §5 argued this should not matter for the scale. **The photo demo suggests it does** (§12 "Photo demo"):
+  - on real 2× iPhone photos, which are sharp crops of the 48 MP sensor, the released DA3 sees about 1.74× of the
+    zoom (synthetic zoom: 1.08×);
+  - the depth scale it gets wrong is about 1.1, not about 1.9.
+
+  The benchmark's telephoto numbers are therefore likely an upper bound for real lenses. One scene; DA3-Base on
+  the photos vs DA3-Small on the benchmark (a confound until the demo also runs DA3-Small).
 - **Canonicalisation throws pixels away** on zoomed views (they shrink to the common angular resolution). Their extra
   detail is not used for geometry; recovering it (a per-view full-resolution pass aligned to the canonical depth) is
   monocular tiling, which is prior art, and is not part of the claim.
@@ -291,6 +313,24 @@ before the affected results are read. `configs/lens_analysis.yaml` is unchanged.
   - The v2 runs of `native`, `canonpad_oracle` and `nest_oracle` are reused: same code, same scenes and frames.
   - No earlier result or arm changes. With no zoomed view the new arm is bit-identical to the released adapter
     (tests and GPU parity).
+- **2026-11-29, photo demo: exploratory arm `lens_up`, chosen AFTER seeing the fountain results (§12 "Photo demo").**
+  - **Why:** there P1 helped the 0.5× and 1× photos but hurt the 2× ones, which it had shrunk to 252 px.
+  - **What it does:** "upward-only" P1. Every photo gets at least the released resolution: wide photos are enlarged
+    to equal angular resolution (0.5× → 864 px), zoomed photos stay at 504 px as in the released DA3. Same model, one
+    pass.
+  - **On the fountain set:** exploratory only, because the arm was designed on it.
+  - **Fixed now, before any `lens_up` result:** what confirms it, on a **fresh photo set**. A different scene; at
+    least 3 photos each at 0.5× and 2×; COLMAP registers ≥ 90%; DA3-Small and DA3-Base; same model for every arm.
+    Against COLMAP, camera-centre error (median, × scene radius):
+    - **U1:** `lens_up` overall < `released` overall;
+    - **U2:** `lens_up` on the 2× photos ≤ `released` on the 2× photos, i.e. no telephoto loss;
+    - **U3:** `lens_up` overall ≤ `lens` overall.
+
+    All three on both models = "upward-only P1 is the better P1 for real photos". One scene each, so descriptive,
+    no confidence intervals; AUC@30 is reported alongside.
+  - **On the benchmark it adds nothing new:**
+    - on z2_f30 (zoomed views only, the 1× views as the reference) it is bit-identical to `native`;
+    - on z2_f70 it equals `canon_oracle`, which there only enlarges the wide minority (+17.4 AUC@30, §12).
 
 ## 11. Code map
 
@@ -403,6 +443,61 @@ Decision "D1 adds detail" (both protocols): **n.a.**, because z3 has no eligible
      - part of the gain is token count, not extra pixels (§10). Without a token-matched control, the claim is "the
        zoomed views' depth gets finer", not yet "real zoom adds detail".
 
+### Photo demo on real lenses (2026-11-29, DA3-Base [official], fountain in Trento)
+
+46 iPhone photos with EXIF: 34 at 24 mm (1×), 6 at 48 mm (2×, a crop of the 48 MP main sensor), 6 at 14 mm (0.5×
+ultrawide), all portrait. COLMAP (pseudo ground truth) registered 46 of 46. All arms use the same model. `orient` is
+identical to `released` here: same orientation and size for every photo.
+
+**Against COLMAP:**
+
+| Arm | AUC@3 | AUC@30 | camera-centre error (median, × scene radius) | 14 mm | 24 mm | 48 mm | focal ratio 14 / 24 / 48 mm |
+|---|---|---|---|---|---|---|---|
+| released | 3.2 | 44.3 | 0.178 | 0.343 | 0.172 | 0.295 | 1.26 / 1.08 / 0.94 |
+| lens (P1, EXIF) | **4.8** | **55.3** | **0.112** | **0.125** | **0.109** | 0.369 | 1.22 / 1.06 / 0.55 |
+| detail (P1 + D1) | 4.8 | 55.3 | 0.112 | 0.125 | 0.109 | 0.369 | same cameras as lens |
+
+**Reprojection disagreement** (GT-free, median %, lower = more consistent):
+
+| Arm | all | 14 mm | 24 mm | 48 mm |
+|---|---|---|---|---|
+| released | 5.51 | 9.24 | 5.66 | 7.39 |
+| lens | **5.16** | 9.22 | **5.18** | 9.44 |
+| detail | 5.26 | 9.27 | 5.17 | 9.25 |
+
+**D1 scales** (full-resolution depth → P1 depth) of the six 2× photos: 1.18, 1.11, 1.30, 1.07, 0.87, 1.11. Median
+1.11, with 51–70% inliers.
+
+**What it means** (one scene, 6 photos per non-dominant lens: per-lens medians are noisy)
+1. **P1 helps on real photos as a whole:** AUC@30 +11.0, AUC@3 +1.6, camera-centre error −37%.
+   - The clearest case is the ultrawide. In `released` the six 0.5× cameras sit too close to the fountain; P1 puts
+     them where COLMAP has them (error 0.343 → 0.125).
+   - The 1× cameras improve too (0.172 → 0.109).
+2. **On real 2× photos P1 does harm** (error 0.295 → 0.369, reprojection 7.4% → 9.4%).
+   - Shrunk to 252 px (about 230 tokens), they lose their detail.
+   - The camera head then gives them a normal field of view (focal ratio 0.55, about half the true focal length).
+3. **The released DA3 already reads real 2× zoom fairly well.**
+   - Its focal ratio for the 2× photos is 0.94, against 1.08 for the 1× ones. It sees about 1.74× of the 2× zoom;
+     on the synthetic benchmark zoom it saw 1.08×.
+   - D1 had to correct a depth scale of only about 1.1 (benchmark: zoom^0.92 ≈ 1.9).
+   - Likely reason: the synthetic zoom (crop + upsampling) is blurry, while the iPhone 2× is a sharp sensor crop.
+   - Confound: DA3-Base here, DA3-Small on the benchmark. The next demo run includes DA3-Small.
+4. **D1 is neutral in the numbers here:** 2× reprojection 9.44 → 9.25, overall 5.16 → 5.26. Its effect on the
+   geometry is judged visually in Blender (`detail` vs `lens`).
+5. **Consequence:** on real photos the problem P1 fixes is mainly the wide-angle side. This motivates the exploratory
+   `lens_up` arm (§10), which needs confirmation on a fresh photo set.
+6. **Sky in the exports (visual only).**
+   - DA3-Small and DA3-Base have no sky head. In the 0.5× photos they put the cloudy sky at about the subject's depth
+     (1.03 × the median depth).
+   - P1 processes these photos at 864 px. DA3 then becomes confident on the clouds: the share of sky pixels that
+     passes the 40th-percentile confidence filter rises from 2% to 27%. The result is sky shards around the fountain
+     in Blender.
+   - At the 50th percentile the 0.5× sky drops to 0% while 69% of the scene stays (60th: 41%), so the demo now uses
+     `--conf-percentile 50` for every arm.
+   - This affects the exported points and mesh only; cameras and every metric above are unchanged.
+   - For comparison, the no-zoom statue run with DA3-Large and COLMAP cameras kept 7% of the sky, at 3.75 × the
+     median depth (far behind the subject).
+
 ## 13. Next step (under discussion, 2026-11-27): zoomed photos as *detail*, not noise
 
 A photo zoomed z× has z² times more pixels per square degree over its part of the scene. The released DA3 turns that into
@@ -480,6 +575,14 @@ Proposed order, revised after v2 (each step gated cheaply):
    - This is where D1 has real detail, and where P1 is deployable as it stands.
    - Implemented 2026-11-29: `lens_demo.py` runs released / orient / lens / **detail** (P1 + D1), all with the same
      model, after an EXIF check (`--plan-only`); §8.
+   - **Run 2026-11-29 (fountain, DA3-Base; §12 "Photo demo"):** P1 helps overall (AUC@30 +11, camera error −37%),
+     through the ultrawide and 1× photos. It hurts the real 2× photos, which the released DA3 already reads fairly
+     well. D1 is neutral in the numbers.
+   - **Next:**
+     - run the exploratory arm `lens_up` and DA3-Small on the same photos (one demo session);
+     - shoot a fresh photo set (a building, at least 3 photos each at 0.5× and 2×) for the U1–U3 confirmation (§10);
+     - `--focal-source da3` on real photos: the camera head reads real lenses better than synthetic zoom
+       (2× focal ratio 0.94, 0.5× 1.26), so P1 without EXIF may work there.
 4. D2-PnPf (L4 criterion), only if unlabeled zoom is still wanted.
 - Not recommended:
   - a "padded at ≤ 2×, unpadded above" rule: tuned on these results, so it would need new data to be claimed;

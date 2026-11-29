@@ -183,6 +183,13 @@ def canonical_resolutions(kappa, res: int = 504, ref: str = "median", deadband: 
     return [int(v) for v in r]
 
 
+def upward_only(res_list, res: int = 504) -> list[int]:
+    """`lens_up` (exploratory, docs/LENS.md §10): the canonical plan, but no view below the released resolution.
+    Wider views are still enlarged to equal angular resolution; zoomed views stay at `res` (as the released DA3 runs
+    them), because on real 2x photos shrinking them lost detail and their camera (fountain demo, LENS.md §12)."""
+    return [max(int(r), int(res)) for r in res_list]
+
+
 def kappa_from_captures(caps) -> np.ndarray:
     """Oracle kappa of every photo: the source camera's focal length is common to all views of a scene
     (one camera), so kappa_i is proportional to focal_scale_i / longest side of photo i."""

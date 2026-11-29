@@ -11,6 +11,11 @@ demo were not run.**
   pre-registered overall decision is n.a.: no benchmark scene has originals large enough for 3×.
 - The v1 results below are final.
 
+**Photo demo on real lenses (2026-11-29, §4.4):**
+- P1 with EXIF improves the fountain reconstruction against COLMAP: AUC@30 44.3 → 55.3, camera error −37%, mainly
+  through the 0.5× and 1× photos.
+- It hurts the real 2× photos, which the released DA3 already reads fairly well.
+
 - **The problem is real and large.** When 30% of the views are zoomed 2×, released DA3 puts them at about half their
   depth (scale ratio 1.89). Pose AUC@30 drops from 79.8 to 48.9.
 - **P1 with the true zoom** recovers about half of that loss: +16.0 AUC@30, depth error halved, 22% fewer tokens.
@@ -125,10 +130,21 @@ AUC@30 per dataset:
 | | canon_oracle | 53.9 (+17.4 [14.0, 20.1]) | 41.0 | 1.239 | 0.703 | – | 72615 |
 | | canon_self | 36.4 (−0.02) | 17.7 | 1.893 | 0.601 | (0.014, not meaningful: zoomed views are the reference) | 38117 |
 
-### 4.4 Photo demo
-Not run yet. The statue set taken so far (34 photos, `Statua_No_Zoom`) uses one lens (24 mm), so P1 would be a no-op on
-it. A zoomed set is needed: the same walk plus 2–3× shots of the statue and details, and some 0.5× shots, as JPG with
-EXIF. The released-DA3 reconstruction of the no-zoom set is discussed in §6.
+### 4.4 Photo demo on real lenses (2026-11-29, DA3-Base [official])
+**Set:** the fountain in Trento, 46 iPhone photos with EXIF (34 at 24 mm = 1×, 6 at 48 mm = 2×, 6 at 14 mm = 0.5×),
+all portrait.
+
+**Reference:** COLMAP registered all 46 (pseudo ground truth). Every arm uses the same model. `orient` is identical to
+`released` here (one orientation, one size).
+
+| Arm | AUC@3 | AUC@30 | camera-centre error (median, × scene radius) | 14 mm | 24 mm | 48 mm | focal ratio 14 / 24 / 48 mm | reprojection disagreement % (all / 48 mm) |
+|---|---|---|---|---|---|---|---|---|
+| released | 3.2 | 44.3 | 0.178 | 0.343 | 0.172 | 0.295 | 1.26 / 1.08 / 0.94 | 5.51 / 7.39 |
+| lens (P1, EXIF) | **4.8** | **55.3** | **0.112** | **0.125** | **0.109** | 0.369 | 1.22 / 1.06 / 0.55 | **5.16** / 9.44 |
+| detail (P1 + D1) | 4.8 | 55.3 | 0.112 | 0.125 | 0.109 | 0.369 | (lens cameras) | 5.26 / 9.25 |
+
+D1 scales of the six 2× photos: median 1.11 (0.87–1.30), with 51–70% inliers. The statue set without zoom (34 photos,
+one lens) is discussed in §6.
 
 ### 4.5 Plan v2 (pre-registered after v1, before these runs; SHA-256 511d60e7bbd0)
 
@@ -220,6 +236,17 @@ instead of 3.3 s per scene.
      the same content".
    - A token-matched control arm (the detail pass on a blurred copy) separates the two. It is the next cheap step
      (LENS.md §13). D1 also inherits padded's failures at 3×.
+9. **On real lenses, P1 helps through the wide-angle side; the telephoto problem is smaller than the benchmark
+   suggests.**
+   - On the fountain photos P1 lowers the camera-centre error against COLMAP by 37% and raises AUC@30 by 11 points.
+     The ultrawide photos benefit most (−64%), the 1× photos too (−37%).
+   - The real 2× photos get worse (+25%). The released DA3 already sees about 1.74× of a real 2× zoom (synthetic zoom:
+     1.08×), and D1 corrects a depth scale of only about 1.1 there.
+   - Shrinking these photos to 252 px removes detail, and the camera head then treats them as normal photos.
+   - Our reading: the blurry synthetic zoom exaggerates the effect for telephoto. Caveats: one scene, and DA3-Base
+     here vs DA3-Small on the benchmark.
+   - An "upward-only" P1 (`lens_up`) follows from this. It was chosen after seeing these photos, so it is exploratory
+     until a fresh photo set confirms it (criteria U1–U3, fixed in LENS.md §10 before any `lens_up` result).
 
 ## 6. Limitations and honest claims
 

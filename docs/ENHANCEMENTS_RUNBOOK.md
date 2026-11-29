@@ -257,6 +257,24 @@ Plan, hypothesis, novelty and the pre-registered gates: [LENS.md](LENS.md) (cons
      v1 runs of native and unpadded P1 are reused.
    - **Time:** about 45 min, pose only.
    - **Send:** `lens/v2/summary_v2.md` and `gates_v2.json`.
+3c. **Session 4, plan v3: D1 control** (`configs/lens_analysis_v3.yaml`, LENS.md §10 / §13).
+   - **Setup:** attach the **v2 output** and set `RESUME_FROM`. `MAX_SCENES = 0`.
+   - **Switches:** `RUN["v3"] = True`, plus `tests` and `parity` (the parity re-runs for the new arm); everything else off.
+   - **Runs:** one new arm, `nestlow_oracle` on z2_f30. The v2 runs are reused.
+   - **Time:** ~15 min on one T4, plus ~10 min of checks and data.
+   - **Send:** `lens/v3/summary_v3.md` and `gates_v3.json`.
+3d. **Photo demo only** (your own photos, no benchmark).
+   - **Photos:** upload them as a private Kaggle dataset. Use the original JPGs with EXIF: HEIC files are skipped, and
+     photos sent through messaging apps lose the focal length. Set `PHOTOS` to the folder.
+   - **Switches:** `RUN = {"tests": True, "parity": False, "primary": False, "secondary": False, "analyse": False,
+     "v2": False, "v3": False, "demo": True}`.
+   - **Models:** `DEMO_MODELS = ["da3-base"]`, optionally `"da3-large"` (non-commercial licence, not parity-checked).
+     `RESUME_FROM = ""`.
+   - **What runs:** an EXIF check first (`--plan-only`: lenses, zoom per photo, which photos D1 refines, warnings).
+     Then COLMAP (pseudo ground truth) and, per model, the four arms released / orient / lens / detail, all with the
+     same model. ~15 min per model.
+   - **Download:** `lens_results.zip`. It contains `lens/demo/<model>/compare/` (summary, figures) and the Blender
+     packages `lens/demo/<model>/{released,orient,lens,detail}.zip`. Send `compare/summary.md` and the run log.
 4. **What the gates mean:** L1 FAIL = DA3 is already lens-consistent: P1 is not needed and that is the result (report
    it as such, it is still a finding about DA3). L1 PASS + L3 PASS = P1 fixes a real failure of the released model.
    INCONCLUSIVE is reported as INCONCLUSIVE.

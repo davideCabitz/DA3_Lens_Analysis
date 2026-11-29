@@ -81,7 +81,9 @@ arm is negligible. The monocular "zoom = moving closer" effect is published (arX
 discussion: zoomed photos as detail (LENS.md §13). Plan v2 run 2026-11-27 (`configs/lens_analysis_v2.yaml`, LENS.md §12):
 true-zoom P1 beats released at every zoom (V1 PASS ×3); padded vs unpadded P1 undecided (V2 INCONCLUSIVE, trades rotation
 for translation); H_ang fails at 3× on a few scenes; D1 nested detail (`nest_oracle`) PASS at 2×, decision n.a. (no 3×-eligible
-scene). Next: token-matched D1 control (v3), then the photo demo with real iPhone zoom (EXIF).
+scene). Implemented 2026-11-29, waiting for Kaggle: token-matched D1 control (arm `nestlow_oracle`, `configs/lens_analysis_v3.yaml`,
+notebook 10 part 3c) and the photo demo arm `detail` (P1 + D1, `lens_demo.py`, EXIF check `--plan-only`); next the photo demo
+with real iPhone zoom (EXIF).
 
 ## Repository layout
 

@@ -71,7 +71,11 @@ Top 3 from the multi-agent study (docs/da3_enhancement_report.md §4–5). Run t
         - D1 PASS at 2× (gradient error −52%, cameras identical); D1 decision n.a. (no eligible 3× scene).
         Reports: LENS.md §12 "Plan v2", reports/enhancement_4_lens.md §4.5
   - [ ] copy `lens/results/*` from the v2 `lens_results.zip` (it contains the v1 records too) into `experiments/results/`, commit
-  - [ ] D1 token-matched control arm (detail pass on a blurred copy; pre-register as v3, z2_f30, ~10 min)
+  - [x] D1 token-matched control implemented (2026-11-29): arm `nestlow_oracle`, plan `configs/lens_analysis_v3.yaml`
+        (C1-C3), notebook 10 part 3c, tests
+  - [!] `10_lens` session 4 (plan v3, ~25 min, RESUME_FROM = the v2 output) -> send `lens/v3/summary_v3.md`
+  - [x] photo demo: arm `detail` (P1 + D1, `nest_into`) and `--plan-only` EXIF check in `lens_demo.py`; demo-only recipe
+        in ENHANCEMENTS_RUNBOOK.md 3d
   - [ ] D1 variant: detail pass in DA3's pose-conditioned mode (paper Sec. 3.2)
   - [ ] D2: PnPf zoom estimate for unlabeled zoom (gate: L4 criterion)
   - [ ] photo demo: needs a *zoomed* set (same walk + 2-3x details + some 0.5x, JPG with EXIF); the no-zoom statue set is single-lens

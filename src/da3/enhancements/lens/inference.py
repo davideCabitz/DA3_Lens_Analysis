@@ -5,6 +5,7 @@
   for files, plus the affine photo -> processed frame of every view.
 * `canonical_views`: every photo at its own longest side r_i, no common crop (native aspect ratio).
 * `padded_views`: every photo at r_i, pasted into the centre of one common canvas (diagnostic arm).
+* `lowres_copy`: a photo reduced to what a pass at r_i sees, resized back (D1 token-matched control).
 * `forward_views`: one DA3 pass over views of one size (the original `DA3.forward`, bit-identical to
   the benchmark adapter) or of several sizes (the mixed-resolution routing of enhancement #2), with
   camera-head (or ray-map) cameras in every view's own processed pixels.
@@ -73,6 +74,16 @@ def padded_views(photos, res_list, canvas_hw):
 
 def common_canvas(photo_hw, res: int):
     return target_size(int(photo_hw[0]), int(photo_hw[1]), int(res))
+
+
+def lowres_copy(photo, r: int):
+    """The photo with only the pixels a pass at longest side r sees (the padded pass's view of it), resized back to
+    the photo size. The token-matched control of D1 (plan v3) feeds this to the detail pass: the same tokens as
+    the real photo, no extra pixels. Full extents map to full extents, so the geometry is unchanged."""
+    import cv2
+
+    h, w = photo.shape[:2]
+    return cv2.resize(preprocess_like_official(photo, int(r)), (w, h), interpolation=cv2.INTER_CUBIC)
 
 
 def _sync(device):

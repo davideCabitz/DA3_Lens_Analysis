@@ -32,8 +32,8 @@ from da3.io_utils import read_rgb, target_size
 
 from .detail import apply_scale_shift, fit_scale_shift
 from .geometry import KIND_NORMAL, AxisAffine, transform_K, warp_to
-from .inference import canonical_views, common_canvas, forward_views, padded_views, released_batch
-from .plan import LensSpec, assign_kinds, canonical_resolutions, captures_for, kappa_from_captures, reference_kappa
+from .inference import canonical_views, common_canvas, forward_views, lowres_copy, padded_views, released_batch
+from .plan import NEST_ARMS, LensSpec, assign_kinds, canonical_resolutions, captures_for, kappa_from_captures, reference_kappa
 
 META_FILE = "lens_meta.npz"
 
@@ -81,7 +81,7 @@ class LensAPI(OursAsOfficialAPI):
         caps = captures_for(spec, orig_hws, kinds)
         photos = [c.apply(im) for c, im in zip(caps, originals)]
         photo_hws = [tuple(int(t) for t in p.shape[:2]) for p in photos]
-        detail_views = [s for s in range(n) if caps[s].zoom > 1.0 + 1e-6] if spec.arm == "nest_oracle" else []
+        detail_views = [s for s in range(n) if caps[s].zoom > 1.0 + 1e-6] if spec.arm in NEST_ARMS else []
         export_res = spec.export_res or spec.res
         if detail_views and not spec.export_res:   # nest: keep the zoomed views' extra pixels (at most the original size)
             export_res = int(min(round(spec.res * max(caps[s].zoom for s in detail_views)), max(orig_hws[0])))
@@ -97,7 +97,7 @@ class LensAPI(OursAsOfficialAPI):
         if spec.arm in ("unzoomed", "native"):
             batch, affs = released_batch(photos, spec.res)
             out = forward_views(self.model, batch, self.device, **kw)
-        elif spec.arm in ("canon_oracle", "canonpad_oracle", "nest_oracle"):
+        elif spec.arm in ("canon_oracle", "canonpad_oracle") + NEST_ARMS:
             # padding needs every view to shrink into the common canvas: the widest view is the reference
             # (identical to the lower median whenever at most half of the views are zoomed, as in plan v1)
             ref = spec.ref if spec.arm == "canon_oracle" else "min"
@@ -125,10 +125,15 @@ class LensAPI(OursAsOfficialAPI):
         time_s += out["time_s"]
 
         # ---- D1 (nest_oracle): the zoomed views' depth from a pass at their native resolution, aligned to the
-        # padded depth of the same camera; cameras stay the padded pass's
+        # padded depth of the same camera; cameras stay the padded pass's. nestlow_oracle (plan v3 control): the
+        # same, but the zoomed views enter that pass with only the pixels the padded pass saw (same tokens)
         dsrc, csrc, daff, dcont = list(out["depth"]), list(out["conf"]), [None] * n, list(contents)
         if detail_views:
-            batch_b, affs_b = released_batch(photos, spec.res)
+            photos_b = list(photos)
+            if spec.arm == "nestlow_oracle":
+                for s in detail_views:
+                    photos_b[s] = lowres_copy(photos[s], res_list[s])
+            batch_b, affs_b = released_batch(photos_b, spec.res)
             out_b = forward_views(self.model, batch_b, self.device, **kw)
             time_s += out_b["time_s"]
             passes, extra_tokens = 2, patch_tokens(out_b["hw"])

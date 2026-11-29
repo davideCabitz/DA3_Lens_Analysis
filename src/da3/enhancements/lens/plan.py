@@ -22,6 +22,10 @@ a share `fraction` of the views (never view 0, the reference of the paper protoc
                     robust scale and shift (same camera, exact pixel map; paper Sec. 4.2 Eq. 8). Exported at
                     `export_res` (default res x zoom, at most the original size) so the extra detail reaches
                     the harness. Without zoomed views: exactly the padded arm (bit-identical to native).
+* `nestlow_oracle`  token-matched control of D1 (plan v3): nest_oracle, except that each zoomed view enters the
+                    detail pass with only the pixels the padded pass saw (reduced to its padded resolution, then
+                    resized back). Same tokens and alignment as nest_oracle, no extra pixels: nest - nestlow
+                    measures what the real extra pixels add.
 
 Angular resolution of a view processed at longest side r: f_photo * r / L_photo pixels per radian at
 the image centre (f_photo = focal length in photo pixels, L_photo = photo longest side). With
@@ -36,7 +40,8 @@ import numpy as np
 
 from .geometry import KIND_NORMAL, KIND_PORTRAIT, KIND_ZOOM, identity_capture, portrait_capture, zoom_capture
 
-ARMS = ("unzoomed", "native", "canon_oracle", "canonpad_oracle", "canon_self", "nest_oracle")
+ARMS = ("unzoomed", "native", "canon_oracle", "canonpad_oracle", "canon_self", "nest_oracle", "nestlow_oracle")
+NEST_ARMS = ("nest_oracle", "nestlow_oracle")   # padded pass + a detail pass for the zoomed views
 REFS = ("median", "min", "max")
 
 

@@ -10,8 +10,10 @@ Sub-commands, in the order notebook 10_lens runs them:
                 before the exports are deleted): depth-scale ratio zoomed / normal views (GT depth,
                 HiRoom / 7Scenes), pose AUC on all / normal / zoom / cross pairs (rotation and
                 translation apart), focal ratio, zoom-estimate error
-  analyse  CPU  pre-registered gates L1-L4 (configs/lens_analysis.yaml), tables, figures, standard
-                result records (<results-root>/lens/), summary.md
+  analyse  CPU  pre-registered gates, tables, figures, standard result records (<results-root>/lens/),
+                summary.md: plan v1 L1-L4 (configs/lens_analysis.yaml), v2 V1-V3 / D1a-D1c
+                (lens_analysis_v2.yaml, outputs *_v2), v3 C1-C3 D1 token-matched control
+                (lens_analysis_v3.yaml, outputs *_v3)
 
 Setting [official]: the released weights, network unchanged. The Sec. 6 numbers (AUC, F1) of every
 arm come from scripts/eval_bench.py --lens and the released harness; this script adds the per-view
@@ -41,8 +43,9 @@ NAMES = {"hiroom": "HiRoom", "7scenes": "7Scenes", "dtu64": "DTU-64", "eth3d": "
          "scannetpp": "ScanNet++", "all": "All"}
 ARM_LABELS = {"unzoomed": "unzoomed (ceiling, no zoom)", "native": "DA3 as released (one grid)",
               "canon_oracle": "P1, true zoom", "canonpad_oracle": "P1 padded",
-              "canon_self": "P1, zoom from DA3 itself", "nest_oracle": "D1 nested detail (padded + zoomed views at native res)"}
-ARM_ORDER = ["unzoomed", "native", "canon_oracle", "canonpad_oracle", "nest_oracle", "canon_self"]
+              "canon_self": "P1, zoom from DA3 itself", "nest_oracle": "D1 nested detail (padded + zoomed views at native res)",
+              "nestlow_oracle": "D1 control (detail pass on the padded pixels, same tokens)"}
+ARM_ORDER = ["unzoomed", "native", "canon_oracle", "canonpad_oracle", "nest_oracle", "nestlow_oracle", "canon_self"]
 
 
 def jdump(obj, path):
@@ -120,7 +123,8 @@ def cmd_parity(args):
         print(f"[parity] {arm}: bit-identical={exact} passes={meta['passes']} {diffs}")
 
     # zoom sanity (released weights, half the views zoomed 2x)
-    for arm in ("native", "canon_oracle", "nest_oracle"):
+    nest_depth = None
+    for arm in ("native", "canon_oracle", "nest_oracle", "nestlow_oracle"):
         api = LensAPI(model, device, spec=LensSpec(arm=arm, zoom=2.0, fraction=0.5, res=args.res))
         r = api.run(originals)
         pred, meta = r["pred"], r["meta"]
@@ -138,7 +142,7 @@ def cmd_parity(args):
             smaller = bool(np.all(hw[z].prod(1) < hw[~z].prod(1).min()))
             ok &= smaller
             detail["zoomed_views_on_smaller_grid"] = smaller
-        if arm == "nest_oracle":
+        if arm in ("nest_oracle", "nestlow_oracle"):
             # D1: cameras are the padded pass's (bit-identical), exports are larger, every zoomed view got a fit
             pad = LensAPI(model, device, spec=LensSpec(arm="canonpad_oracle", zoom=2.0, fraction=0.5, res=args.res)).run(originals)
             same = bool(np.array_equal(pad["pred"]["extrinsics"], pred["extrinsics"]))
@@ -148,12 +152,22 @@ def cmd_parity(args):
             detail.update({"same_cameras_as_padded": same, "export_hw": [int(h), int(w)], "larger_export": larger,
                            "detail_scale_a": np.round(a, 4).tolist(),
                            "detail_inliers": np.round(np.asarray(meta["detail_inliers"], np.float64)[z], 3).tolist()})
+            if arm == "nest_oracle":
+                nest_depth = pred["depth"]
+            elif nest_depth is not None:
+                # the control sees other pixels in the zoomed views only: their depth differs, the rest is the same
+                dz = float(np.abs(pred["depth"][z] - nest_depth[z]).max())
+                same_n = bool(np.allclose(pred["depth"][~z], nest_depth[~z], rtol=1e-5, atol=1e-6))
+                ok &= dz > 0 and same_n
+                detail.update({"zoomed_depth_differs_from_nest": dz > 0, "normal_depth_same_as_nest": same_n})
         detail["focal_ratio_zoom_over_normal"] = float(np.median(pred["intrinsics"][z, 0, 0]) /
                                                        np.median(pred["intrinsics"][~z, 0, 0]))
         checks[f"zoom sanity, arm {arm}"] = {"pass": ok, **detail,
                                             "criterion": "zoomed views: export border 0, centre valid, principal "
                                                          "point centred (< 1 px); canon_oracle: smaller grid; "
-                                                         "nest_oracle: padded cameras, larger export, a fit per zoomed view"}
+                                                         "nest_oracle / nestlow_oracle: padded cameras, larger export, a "
+                                                         "fit per zoomed view; nestlow: only the zoomed views' depth "
+                                                         "differs from nest"}
         print(f"[parity] zoom sanity {arm}: {'PASS' if ok else 'FAIL'} {detail}")
     all_pass = all(c["pass"] for c in checks.values())
     jdump({"weights": args.weights, "device": str(device), "views": len(files), "res": args.res,
@@ -472,6 +486,88 @@ def plan_v2_decisions(results: dict, plan: dict) -> dict:
     return out
 
 
+def plan_v3_gates(pid: str, tabs: dict, plan: dict) -> dict:
+    """Gates of plan v3 (configs/lens_analysis_v3.yaml): D1 token-matched control. C1 / C2 compare nest_oracle with
+    nestlow_oracle (same tokens, same alignment; only the zoomed views' extra pixels differ), C3 checks that the
+    control keeps the padded cameras. Descriptive rows (Decision "–") split D1's gain into tokens and pixels."""
+    from da3.enhancements.foveated.stats import NA, above, at_most, bonferroni_level, bootstrap, mean_difference
+
+    c = plan.get("control", {})
+    test, ctrl, ref = c.get("test", "nest_oracle"), c.get("control", "nestlow_oracle"), c.get("reference", "canonpad_oracle")
+    if pid not in c.get("protocols", []) or test not in tabs or ctrl not in tabs:
+        return {}
+    n, seed = int(plan["bootstrap"]["n"]), int(plan["bootstrap"]["seed"])
+    level = bonferroni_level(float(plan["ci_level"]), len(c["protocols"]))
+    common = sorted(set.intersection(*[set(t) for t in tabs.values()]))
+    real = [k for k in common if tabs[test][k].get("detail_real")] if c.get("real_detail_only", True) else common
+
+    def diff(a, b, m, scenes):
+        t = np.array([tabs[a][k][m] for k in scenes], np.float64)
+        r = np.array([tabs[b][k][m] for k in scenes], np.float64)
+        ok = np.isfinite(t) & np.isfinite(r)
+        if ok.sum() < 2:
+            return (float("nan"),) * 3, int(ok.sum())
+        return mean_difference(t[ok], r[ok], n=n, seed=seed, level=level), int(ok.sum())
+
+    g = {}
+    ci, m = diff(test, ctrl, "detail_grad_zoom", real)
+    g["C1 real extra pixels add fine structure (Δ log-depth gradient error, nest - control < 0)"] = {
+        "result": above((-ci[2], -ci[1]), 0.0) if np.isfinite(ci[0]) else NA, "value": fmt_ci(*ci, d=4),
+        "criterion": f"{100 * level:.1f}% CI of nest - nestlow < 0 ({m} scenes with real extra pixels)"}
+    margin = float(c["gates"]["C2"].get("margin", 0.01))
+    ci, m = diff(test, ctrl, "detail_abs_rel_zoom", real)
+    g["C2 not less accurate than the control (Δ AbsRel <= margin)"] = {
+        "result": at_most(ci[1:], margin) if np.isfinite(ci[0]) else NA, "value": fmt_ci(*ci, d=4),
+        "criterion": f"{100 * level:.1f}% CI upper bound <= {margin} ({m} scenes)"}
+    if ref in tabs:
+        t = np.array([tabs[ctrl][k]["auc30"] for k in common])
+        r = np.array([tabs[ref][k]["auc30"] for k in common])
+        tol = float(c["gates"]["C3"].get("tolerance", 0.05))
+        same = bool(np.allclose(t, r, rtol=0.0, atol=tol, equal_nan=True))
+        dmax = float(np.nanmax(np.abs(t - r))) if len(t) and np.isfinite(t - r).any() else 0.0
+        g["C3 construction check: control keeps the padded cameras (AUC@30 identical)"] = {
+            "result": "PASS" if same else "FAIL", "value": f"max |Δ| = {dmax:.3f} points",
+            "criterion": f"|Δ AUC@30| of nestlow vs padded <= {tol} per scene"}
+        # descriptive: the token effect, and the share of D1's gain that the extra pixels explain
+        ci, m = diff(ctrl, ref, "detail_grad_zoom", real)
+        g["(descriptive) token effect: control - padded, log-depth gradient error"] = {
+            "result": "–", "value": fmt_ci(*ci, d=4), "criterion": f"same pixels, more tokens ({m} scenes)"}
+        x = np.array([[tabs[ref][k]["detail_grad_zoom"], tabs[ctrl][k]["detail_grad_zoom"], tabs[test][k]["detail_grad_zoom"]]
+                      for k in real], np.float64)
+        if len(x) >= 2:
+            share = bootstrap(x, lambda v: (v[:, 1] - v[:, 2]).mean() / max((v[:, 0] - v[:, 2]).mean(), 1e-12),
+                              n=n, seed=seed, level=level)
+            g["(descriptive) share of D1's gain from the extra pixels: (control - nest) / (padded - nest)"] = {
+                "result": "–", "value": fmt_ci(*share), "criterion": f"0 = all tokens, 1 = all pixels ({len(x)} scenes)"}
+    others = [k for k in common if k not in real]
+    if others:
+        ci, m = diff(test, ctrl, "detail_grad_zoom", others)
+        g["(descriptive) scenes without full extra detail (e.g. 7Scenes): nest - control, gradient error"] = {
+            "result": "–", "value": fmt_ci(*ci, d=4), "criterion": f"smaller real-pixel advantage ({m} scenes)"}
+    return g
+
+
+def plan_v3_decisions(results: dict, plan: dict) -> dict:
+    from da3.enhancements.foveated.stats import combine_and
+
+    out = {}
+    for model in sorted({k.split("|")[0] for k in results}):
+        r = [v["result"] for p in plan.get("control", {}).get("protocols", [])
+             for name, v in results.get(f"{model}|{p}", {}).get("gates", {}).items() if name[:2] in ("C1", "C2", "C3")]
+        out[model] = {"real zoom pixels add detail (C1 and C2 PASS, C3 holds)": combine_and(*r) if r else "n.a."}
+    return out
+
+
+PLAN_GATES = {2: (plan_v2_gates, plan_v2_decisions,
+                  "Plan v2 gates: Part A (padded P1 confirmed: V1-V3) on the confirmation protocols, Part B (D1 nested "
+                  "detail views: D1a-D1c) on the D1 protocols, each with its own Bonferroni CIs; the v1 gates are not "
+                  "decided again.\n"),
+              3: (plan_v3_gates, plan_v3_decisions,
+                  "Plan v3 gates: D1 token-matched control (C1-C3): nest_oracle vs nestlow_oracle, whose detail pass sees "
+                  "the zoomed views with only the pixels of the padded pass (same tokens, same alignment); the v1 / v2 "
+                  "gates are not decided again.\n")}
+
+
 def cmd_analyse(args):
     from da3.compare import load_records, make_record, protocol, save_record
     from da3.enhancements.foveated.stats import bonferroni_level
@@ -497,16 +593,17 @@ def cmd_analyse(args):
                  f"`{plan['primary_protocol']}` (95% scene-bootstrap CIs); secondary protocols descriptive "
                  f"(Bonferroni {100 * level_sec:.1f}% CIs). Setting [official]: released weights, network unchanged.\n")
     if version >= 2:
-        lines.append("Plan v2 gates: Part A (padded P1 confirmed: V1-V3) on the confirmation protocols, Part B (D1 nested "
-                     "detail views: D1a-D1c) on the D1 protocols, each with its own Bonferroni CIs; the v1 gates are not "
-                     "decided again.\n")
+        if version not in PLAN_GATES:
+            raise SystemExit(f"plan version {version} is not known to this script (known: 1, {sorted(PLAN_GATES)})")
+        gates_fn, decisions_fn, intro = PLAN_GATES[version]
+        lines.append(intro)
     for (model, pid), arms in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1] != plan["primary_protocol"], kv[0][1])):
         primary = pid == plan["primary_protocol"]
         level = float(plan["ci_level"]) if primary else level_sec
         tabs = {arm: scene_table(v, by_tag) for arm, v in arms.items()}
         res = analyse_group(tabs, plan, level)
         if version >= 2:
-            res["gates"] = plan_v2_gates(pid, tabs, plan)
+            res["gates"] = gates_fn(pid, tabs, plan)
         elif not primary:
             res["gates"] = {}   # secondary protocols never decide a gate
         res["protocol_input"] = next(iter(arms.values()))["protocol_input"]
@@ -516,9 +613,9 @@ def cmd_analyse(args):
     jdump({"plan": plan["path"], "plan_sha256": plan["sha256"], "results": results}, out_dir / f"analysis{sfx}.json")
     gates = {k: v["gates"] for k, v in results.items() if v["gates"]}
     if version >= 2:
-        decisions = plan_v2_decisions(results, plan)
+        decisions = decisions_fn(results, plan)
         gates["decisions"] = decisions
-        lines.append("\n## Plan v2 decisions\n")
+        lines.append(f"\n## Plan v{version} decisions\n")
         for model, d in decisions.items():
             for name, v in d.items():
                 lines.append(f"- **{model}** · {name}: **{v}**" if not isinstance(v, dict) else

@@ -70,3 +70,32 @@ def apply_scale_shift(depth, fit: dict, floor: float = 1e-6) -> np.ndarray:
     out = (fit["a"] * d.astype(np.float64) + fit["b"]).astype(np.float32)
     out = np.maximum(out, floor).astype(np.float32)
     return np.where(np.isfinite(d) & (d > 0), out, 0.0).astype(np.float32)
+
+
+def nest_into(base: dict, detail: dict, views) -> tuple[dict, dict]:
+    """D1 on two passes over the same photos (outputs of inference.forward_views), as the photo demo uses it.
+
+    `base` gives the cameras and the depth scale (the P1 pass); in `detail` the photos listed in `views` have more
+    pixels (e.g. every photo at the released resolution, so a zoomed photo keeps z x the angular resolution). Both
+    maps of one photo cover the whole photo, so the pixel map between them is a pure resize. For each view in
+    `views` the detail depth is aligned to the base depth by `fit_scale_shift` and replaces it, with the detail
+    confidence; K is carried to the detail grid; w2c and the ray maps stay the base pass's.
+    Returns (merged output in the forward_views layout, {view: fit})."""
+    from .geometry import AxisAffine, transform_K, warp_to
+
+    out = {k: (list(v) if isinstance(v, (list, tuple)) else v) for k, v in base.items()}
+    K = np.array(base["K"], np.float64, copy=True)
+    fits = {}
+    for i in views:
+        hw_b, hw_d = tuple(int(t) for t in base["hw"][i]), tuple(int(t) for t in detail["hw"][i])
+        coarse = warp_to(base["depth"][i], AxisAffine.resize(hw_d, hw_b), hw_d)    # base depth on the detail grid
+        fit = fit_scale_shift(detail["depth"][i], coarse, valid=coarse > 0, seed=int(i))
+        fits[int(i)] = fit
+        out["depth"][i] = apply_scale_shift(detail["depth"][i], fit)
+        out["conf"][i] = np.asarray(detail["conf"][i], np.float32)
+        K[i] = transform_K(K[i], AxisAffine.resize(hw_b, hw_d))
+        out["hw"][i] = hw_d
+    out["K"] = K
+    out["time_s"] = float(base.get("time_s", 0.0)) + float(detail.get("time_s", 0.0))
+    out["mixed"] = True
+    return out, fits

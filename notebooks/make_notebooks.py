@@ -742,6 +742,8 @@ prediction is mapped back exactly to the dataset image frame.
 | `canon_oracle` | P1 with the true zoom | mechanism (gate L2) |
 | `canonpad_oracle` | P1 padded back to one grid | diagnostic: H_ang vs H_grid |
 | `canon_self` | P1, zoom estimated from DA3's own first pass | **deployable P1 (primary endpoint L3)** |
+| `nest_oracle` | D1: padded cameras + zoomed views' depth at native resolution (plan v2) | detail from zoomed views |
+| `nestlow_oracle` | D1 control: the same, detail pass on the padded pixels (plan v3) | tokens vs real pixels |
 
 | Part | What | Time (2× T4, DA3-Small, all scenes) |
 |---|---|---|
@@ -750,7 +752,11 @@ prediction is mapped back exactly to the dataset image frame.
 | 2 · secondary protocols | zoom 1.5× / 3× / 70% zoomed views, 3 arms, pose only | ~1 h |
 | 3 · analysis | pre-registered gates L1–L4, tables, figures, result records | ~1 min |
 | 3b · plan v2 | padded P1 confirmed on 3 fresh protocols (V1–V3); D1 nested detail views (D1a–D1c) | ~45 min |
-| 4 · photo demo | your photos: released vs orientation-only vs P1 (+ COLMAP pseudo-GT) | ~10 min / model |
+| 3c · plan v3 | D1 token-matched control (C1–C3): do the zoomed views' real extra pixels matter? | ~15 min |
+| 4 · photo demo | your photos: released vs orientation-only vs P1 vs P1 + D1 (+ COLMAP pseudo-GT) | ~10 min / model |
+
+**Photo demo only:** set `RUN = {"tests": True, "parity": False, "primary": False, "secondary": False, "analyse": False,
+"v2": False, "v3": False, "demo": True}`, `PHOTOS` and `DEMO_MODELS`; no benchmark data is downloaded (~15 min / model).
 
 Settings: **Accelerator = GPU T4 ×2** (one T4 works, slower), **Internet = on**. Start with `MAX_SCENES = 2` (quick
 end-to-end check, "limited"), then `MAX_SCENES = 0`. A session that stops can be resumed: attach its output and set
@@ -770,11 +776,12 @@ PRIMARY = "zoom=2,fraction=0.3"             # pre-registered primary protocol (c
 ARMS = ["unzoomed", "native", "canon_oracle", "canonpad_oracle", "canon_self"]
 SECONDARY = ["zoom=1.5,fraction=0.3", "zoom=3,fraction=0.3", "zoom=2,fraction=0.7"]   # descriptive, pose only
 SECONDARY_ARMS = ["native", "canon_oracle", "canon_self"]
-RUN = {"tests": True, "parity": True, "primary": True, "secondary": True, "analyse": True, "v2": True, "demo": True}
+RUN = {"tests": True, "parity": True, "primary": True, "secondary": True, "analyse": True, "v2": True, "v3": True,
+       "demo": True}       # photo demo only: everything False except "tests" and "demo"
 V2_D1_RECON = False   # plan v2, part B: also score the TSDF F1 of canonpad / nest on z2_f30 (descriptive, ~40-60 min each)
 PHOTOS = ""            # photo demo: a folder of photos of ONE static scene, e.g. "/kaggle/input/trento-building/photos"
 DEMO_MODELS = ["da3-small", "da3-base"]   # + "da3-large" (CC BY-NC, not parity-checked) for the best quality;
-                       # released / orient / lens always run the SAME model: a fair comparison per model
+                       # released / orient / lens / detail always run the SAME model: a fair comparison per model
 COLMAP = True          # COLMAP pseudo ground truth for the photo demo (CPU, a few minutes)
 RESUME_FROM = ""       # output root of an earlier run of this notebook (Add Input > Your Work > "Copy path")
 KEEP_EXPORTS = False   # harness exports are ~1-3 GB per run; the per-view analysis reads them before deletion
@@ -873,7 +880,7 @@ def run_protocol(m, prot, arms, modes, views_dir=None, recon_arms=None):
     code('''from huggingface_hub import hf_hub_download
 import zipfile
 os.makedirs(BENCH, exist_ok=True)
-if RUN["primary"] or RUN["secondary"] or RUN.get("v2"):
+if RUN["primary"] or RUN["secondary"] or RUN.get("v2") or RUN.get("v3"):
     for d in DATASETS:
         if not os.path.exists(f"{BENCH}/{d}"):
             z = hf_hub_download("depth-anything/DA3-BENCH", f"{d}.zip", repo_type="dataset", local_dir="/tmp/zips")
@@ -894,7 +901,7 @@ if RUN["parity"]:
         /kaggle/working/samples/robot_unitree --frames 8 --start 0.1 --end 0.6
     for m in MODELS:
         p = f"{OUT}/parity_{m}.json"
-        if not is_done(p) or not any("nest_oracle" in k for k in json.load(open(p))["checks"]):   # v1 parity: re-run (D1 arm)
+        if not is_done(p) or not any("nestlow_oracle" in k for k in json.load(open(p))["checks"]):   # older parity: re-run (new arms)
             sh(["python", "scripts/lens_eval.py", "parity", "--weights", f"official:{m}",
                 "--images", "/kaggle/working/samples/robot_unitree", "--views", "8", "--out", p], f"{LOGS}/parity_{m}.log")
         chk = json.load(open(p))
@@ -974,16 +981,50 @@ if RUN["v2"]:
     display(Markdown(open(f"{V2_DIR}/summary_v2.md").read()))
     for p in sorted(glob.glob(f"{V2_DIR}/lens_*_v2.png")):
         print(os.path.basename(p)); display(Image(p, width=1100))'''),
-    md("""### 4 · Photo demo: the same photos, released DA3 vs P1
+    md("""### 3c · Plan v3 (pre-registered 2026-11-29, `configs/lens_analysis_v3.yaml`): do real zoom pixels matter, or only tokens?
+Plan v2: D1 halves the fine-structure error of the zoomed views at 2×, but 7Scenes (no full extra detail) improved too.
+The padded pass shows a zoomed view on 1/zoom of the grid, so D1 also gives it more tokens. **`nestlow_oracle`** is D1
+with each zoomed view reduced to the pixels the padded pass saw (then resized back): same tokens, same alignment, same
+cameras, no extra pixels.
+* **C1 (primary):** nest − control, log-depth gradient error of the zoomed views < 0 (the 30 HiRoom scenes with real
+  extra pixels, 95% CI). **C2:** AbsRel not worse by more than 0.01. **C3:** the control keeps the padded cameras.
+* Descriptive: the token effect (control − padded) and the share of D1's gain that the pixels explain.
+
+Re-uses the v2 runs of `native`, `canonpad_oracle` and `nest_oracle` on z2_f30 (attach the **v2 output** with
+`RESUME_FROM`); one new arm, pose only, ~15 min on one T4. `MAX_SCENES` must be 0 (the v2 tags)."""),
+    code('''V3_DIR = f"{OUT}/v3"
+V3_PLAN = "configs/lens_analysis_v3.yaml"
+if RUN.get("v3"):
+    os.makedirs(V3_DIR, exist_ok=True)
+    for m in MODELS:
+        for arm in ("native", "canonpad_oracle", "nest_oracle"):     # same code as in v2: re-used, not re-run
+            t = tag_for(m, PRIMARY, arm)
+            for src in (views_path(t, f"{OUT}/v2"), views_path(t)):
+                if is_done(src) and not is_done(views_path(t, V3_DIR)):
+                    shutil.copy(src, views_path(t, V3_DIR))
+            if not is_done(views_path(t, V3_DIR)):
+                print("v2 run not found (attach the v2 output with RESUME_FROM); running it now:", t)
+                run_protocol(m, PRIMARY, [arm], ["pose"], views_dir=V3_DIR)
+        run_protocol(m, PRIMARY, ["nestlow_oracle"], ["pose"], views_dir=V3_DIR)
+    sh([SCORER, "scripts/lens_eval.py", "analyse", "--out-dir", V3_DIR, "--results-root", RESULTS, "--plan", V3_PLAN],
+       f"{LOGS}/analyse_v3.log")
+    display(Markdown(open(f"{V3_DIR}/summary_v3.md").read()))'''),
+    md("""### 4 · Photo demo: the same photos, released DA3 vs P1 vs P1 + D1
 Upload the photos of one static scene as a Kaggle dataset (keep the **original files with EXIF**, not photos sent
 through a messaging app) and set `PHOTOS`. Best shown with a mix of lenses: most photos at 1× (portrait and landscape),
-some at 2–3× of details, some at 0.5× (capture recipe in `docs/LENS.md` §8). Three reconstructions per model:
-**released** (`infer.py` unchanged: centre-crop to one size), **orient** (native aspect ratio only), **lens** (P1: equal
-angular resolution, focal lengths from EXIF or from DA3). Without ground truth: reprojection consistency (GT-free),
-and pose / camera-centre / focal accuracy against COLMAP (pseudo ground truth, classical SfM on the full photos)."""),
+some at 2–3× of details, some at 0.5× (capture recipe in `docs/LENS.md` §8). Four reconstructions per model, all with
+the same model: **released** (`infer.py` unchanged: centre-crop to one size), **orient** (native aspect ratio only),
+**lens** (P1: equal angular resolution, focal lengths from EXIF), **detail** (P1 + D1: the zoomed photos' depth at full
+resolution, aligned to P1; same cameras as lens). Without ground truth: reprojection consistency (GT-free), pose /
+camera-centre / focal accuracy against COLMAP (pseudo ground truth, classical SfM on the full photos), and per zoomed
+photo the scale D1 had to correct. The first step only reads the EXIF (`--plan-only`): check its warnings before the
+GPU runs. Blender packages: `lens/demo/<model>/{released,orient,lens,detail}.zip`."""),
     code('''DEMO = f"{OUT}/demo"
 if RUN["demo"] and PHOTOS:
     os.makedirs(DEMO, exist_ok=True)
+    # what the demo will do with these photos (EXIF only, no model): lenses, zoom, which photos D1 refines, warnings
+    sh(["python", "scripts/lens_demo.py", "--images", PHOTOS, "--out", f"{DEMO}/plan", "--plan-only"], f"{LOGS}/demo_plan.log")
+    print(open(f"{DEMO}/plan/plan_only.txt").read())
     cm = ""
     if COLMAP:
         try:
@@ -1007,8 +1048,8 @@ if RUN["demo"] and PHOTOS:
 elif RUN["demo"]:
     print("set PHOTOS to run the photo demo")'''),
     md("### 5 · Save: download `lens_results.zip`, copy `lens/results/*` into the repo's `experiments/results/`, commit"),
-    code('''!cd /kaggle/working && rm -f lens_results.zip && zip -qr lens_results.zip lens -x "lens/demo/*/released/*" "lens/demo/*/orient/*" "lens/demo/*/lens/*" "lens/demo/colmap/*" && ls -la lens_results.zip
-!ls -la {OUT}/demo/*/*.zip 2>/dev/null   # Blender packages of the photo demo (download separately)
+    code('''!cd /kaggle/working && rm -f lens_results.zip && zip -qr lens_results.zip lens -x "lens/demo/*/released/*" "lens/demo/*/orient/*" "lens/demo/*/lens/*" "lens/demo/*/detail/*" "lens/demo/colmap/*" && ls -la lens_results.zip
+!ls -la {OUT}/demo/*/*.zip 2>/dev/null   # Blender packages of the photo demo (inside lens_results.zip, or one by one)
 !find {RESULTS} -name "*.json" | sort'''),
 ]
 

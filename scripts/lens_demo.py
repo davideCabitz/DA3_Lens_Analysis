@@ -3,9 +3,9 @@
   python scripts/lens_demo.py --images /kaggle/input/trento/building --out /kaggle/working/lens_demo/da3-base \
       --weights official:da3-base [--colmap /kaggle/working/lens_demo/colmap/colmap_cameras.json]
 
-Three reconstructions of one photo set (docs/LENS.md §8), each in the layout of scripts/infer.py
+Four reconstructions of one photo set (docs/LENS.md §8), each in the layout of scripts/infer.py
 (depth/, conf/, ray/, cameras.json, points.ply, mesh.glb, transforms.json, colmap/, images/,
-preview.png, blender_import.py) plus a zip for Blender:
+preview.png, blender_import.py) plus a zip for Blender. All four use the SAME model:
 
   released  scripts/infer.py unchanged: every photo at 504 px, centre-cropped to one common size
             (portrait and landscape photos together lose their top / sides)
@@ -14,6 +14,13 @@ preview.png, blender_import.py) plus a zip for Blender:
   lens      P1: every photo at the resolution that gives all photos the same angular resolution
             (pixels per degree), focal lengths from EXIF (FocalLengthIn35mmFilm), or from DA3's own
             `orient` pass when a photo has no EXIF; native aspect; one pass
+  detail    P1 + D1 "nested detail views" (plan v2): the cameras of `lens`; every zoomed photo (processed
+            below 504 px by `lens`) takes its depth from the `orient` pass instead, where it keeps its full
+            angular resolution, aligned to its `lens` depth by a robust scale and shift (paper Sec. 4.2
+            Eq. 8). No extra forward pass. Identical to `lens` when no photo is zoomed
+
+  --plan-only  reads the photos and their EXIF only (no model): lens per photo, planned resolution,
+               which photos D1 refines, and warnings (missing EXIF, HEIC files, a single lens)
 
 Comparison in <out>/compare/ (no ground truth exists for these photos):
 * reprojection consistency (scale-free, GT-free): how well every view's depth agrees with its
@@ -273,6 +280,20 @@ def compare(arms: dict, names, groups, colmap: dict | None, orig_hws, res_by_arm
                           + ", ".join(f"{g}: {e:.2f}" for g, e in v["focal_ratio_per_lens"].items()) + " |")
     md.append("\nPer-photo plan: " + ", ".join(f"{Path(n).stem}: {groups[i]} → {res_by_arm['lens'][i]} px"
                                                 for i, n in enumerate(names)))
+    if "detail" in arms:
+        md.append("\n`detail` keeps the cameras of `lens` (its pose rows are identical by construction); only the zoomed "
+                  "photos' depth changes.")
+        fits = res_by_arm.get("detail_fits") or {}
+        if fits:
+            md.append("\nD1 per zoomed photo: zoom relative to the reference lens (EXIF), and the scale `a` that puts the "
+                      "full-resolution depth on the P1 depth (a > 1: the full-resolution pass put the photo too close, "
+                      "the 'zoom = moving closer' effect; the benchmark found about zoom^0.92):\n")
+            md.append("| photo | lens | zoom | a | inliers |\n|---|---|---|---|---|")
+            for i, f in sorted(fits.items()):
+                md.append(f"| {Path(names[i]).stem} | {groups[i]} | {res_by_arm['zoom'][i]:.2f} | {f['a']:.3f} | "
+                          f"{100 * f['inliers']:.0f}% |")
+    report["detail_fits"] = {names[i]: f for i, f in (res_by_arm.get("detail_fits") or {}).items()}
+    (out / "summary.json").write_text(json.dumps(report, indent=2, default=float))
     (out / "summary.md").write_text("\n".join(md) + "\n")
     print("\n".join(md))
     return report
@@ -398,9 +419,9 @@ def main():
     ap.add_argument("--mesh", choices=["tsdf", "depth", "none"], default="tsdf")
     ap.add_argument("--stride", type=int, default=4, help="pixel stride of the reprojection-consistency metric")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    ap.add_argument("--plan-only", action="store_true",
+                    help="only read the photos and their EXIF: lens per photo, planned resolution, warnings (no model)")
     args = ap.parse_args()
-
-    import infer as infer_mod   # scripts/infer.py: the released arm is exactly its reconstruct()
 
     paths = list_images(args.images)
     if args.max_views:
@@ -410,13 +431,19 @@ def main():
     names = [p.name for p in paths]
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    model, setting = load_model(args.weights, args.device)
-    ref_strategy = "saddle_balanced" if model.cfg.ray_head == "released" else "first"
     originals = [read_rgb(p) for p in paths]             # EXIF orientation applied by OpenCV
     orig_hws = [tuple(int(t) for t in im.shape[:2]) for im in originals]
     f_exif = [exif_focal_px(p, hw) for p, hw in zip(paths, orig_hws)]
     f35 = [None if f is None else f * 43.2666 / float(np.hypot(*hw)) for f, hw in zip(f_exif, orig_hws)]
     groups = lens_groups(f35)
+    if args.plan_only:
+        plan_report(args, paths, orig_hws, f_exif, f35, groups, out)
+        return
+
+    import infer as infer_mod   # scripts/infer.py: the released arm is exactly its reconstruct()
+
+    model, setting = load_model(args.weights, args.device)
+    ref_strategy = "saddle_balanced" if model.cfg.ray_head == "released" else "first"
     t0 = time.time()
 
     # ---- released: scripts/infer.py as is
@@ -448,16 +475,68 @@ def main():
         res_l = forward_views(model, imgs_l, args.device, ref_strategy=ref_strategy, keep_ray=True)
         note = f"equal angular resolution (focal from {source}), native aspect ratio"
     write_arm(out / "lens", names, imgs_l, res_l, args, setting, note)
+
+    # ---- detail: P1 + D1 nested detail views (the zoomed photos' depth from the orient pass, aligned to P1)
+    from da3.enhancements.lens import nest_into
+
+    zoomed = [i for i, r in enumerate(res_list) if r < args.res]
+    fits = {}
+    if zoomed and res_l is not res_o:
+        res_d, fits = nest_into(res_l, res_o, zoomed)
+        imgs_d = [imgs_o[i] if i in fits else imgs_l[i] for i in range(len(names))]
+        note_d = (f"P1 cameras; the {len(zoomed)} zoomed photos' depth at full resolution from the orient pass, "
+                  "aligned to their P1 depth (D1, plan v2)")
+    else:
+        imgs_d, res_d, note_d = imgs_l, res_l, "no zoomed photo: identical to lens"
+    write_arm(out / "detail", names, imgs_d, res_d, args, setting, note_d)
+
     plan = [{"file": n, "hw": list(orig_hws[i]), "exif_f35mm": f35[i], "lens": groups[i], "relative_zoom": z_rel[i],
              "res_lens": res_list[i], "processed_hw_lens": list(imgs_l[i].shape[:2]),
-             "processed_hw_orient": list(imgs_o[i].shape[:2])} for i, n in enumerate(names)]
+             "processed_hw_orient": list(imgs_o[i].shape[:2]), "detail_fit": fits.get(i)} for i, n in enumerate(names)]
     (out / "plan.json").write_text(json.dumps({"focal_source": source, "deadband": args.deadband, "views": plan},
                                               indent=2, default=float))
 
     colmap = json.loads(Path(args.colmap).read_text()) if args.colmap and Path(args.colmap).exists() else None
-    arms = {a: load_arm(out / a) for a in ("released", "orient", "lens")}
-    compare(arms, names, groups, colmap, orig_hws, {"lens": res_list}, out / "compare", args)
+    arms = {a: load_arm(out / a) for a in ("released", "orient", "lens", "detail")}
+    compare(arms, names, groups, colmap, orig_hws, {"lens": res_list, "zoom": z_rel, "detail_fits": fits},
+            out / "compare", args)
     print(f"[lens_demo] done in {time.time() - t0:.0f} s; focal source: {source}; outputs in {out}")
+
+
+def plan_report(args, paths, orig_hws, f_exif, f35, groups, out: Path):
+    """--plan-only: what the demo will do with these photos, before any GPU time is spent."""
+    from da3.enhancements.lens import canonical_resolutions, reference_kappa
+
+    folder = Path(args.images)
+    heic = sorted(p.name for p in folder.iterdir() if p.suffix.lower() in (".heic", ".heif"))
+    missing = [p.name for p, f in zip(paths, f_exif) if f is None]
+    lines = [f"[plan] {len(paths)} photos in {folder}"]
+    if heic:
+        lines.append(f"[plan] WARNING: {len(heic)} HEIC/HEIF files are SKIPPED (not readable): convert them to JPG with "
+                     f"EXIF kept, e.g. {', '.join(heic[:3])}")
+    if missing:
+        lines.append(f"[plan] WARNING: {len(missing)} photos have no EXIF focal length (e.g. {', '.join(missing[:3])}): "
+                     "the lens / detail arms then take the focal lengths from DA3, which barely sees zoom (gate L4 "
+                     "failed), so they will do almost nothing. Use the original files (not sent through a messaging app)")
+        rows = [(p.name, g, None, args.res) for p, g in zip(paths, groups)]
+    else:
+        kappa = np.array([f / max(hw) for f, hw in zip(f_exif, orig_hws)])
+        res_list = canonical_resolutions(kappa, args.res, "median", args.deadband, args.min_res, args.max_res)
+        z = kappa / reference_kappa(kappa)
+        rows = [(p.name, g, float(zz), int(r)) for p, g, zz, r in zip(paths, groups, z, res_list)]
+    lenses = sorted(set(groups))
+    lines.append("[plan] lenses (EXIF 35-mm equivalent): " + ", ".join(f"{g} x {groups.count(g)}" for g in lenses))
+    if len(lenses) < 2:
+        lines.append("[plan] NOTE: one lens only: P1 has nothing to equalise, so `lens` = `orient` and `detail` = `lens`. "
+                     "To test the enhancement, add photos taken at 2x / 3x (details) and 0.5x")
+    zoomed = [r for r in rows if r[3] < args.res]
+    lines.append(f"[plan] D1 refines {len(zoomed)} zoomed photos (processed below {args.res} px by P1, at {args.res} px "
+                 "by D1)")
+    lines.append("[plan] photo | lens | zoom vs reference | P1 resolution | D1")
+    for name, g, zz, r in rows:
+        lines.append(f"[plan] {name} | {g} | {'?' if zz is None else f'{zz:.2f}'} | {r} | {'yes' if r < args.res else '-'}")
+    print("\n".join(lines))
+    (out / "plan_only.txt").write_text("\n".join(lines) + "\n")
 
 
 if __name__ == "__main__":

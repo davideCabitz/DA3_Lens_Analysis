@@ -1022,6 +1022,9 @@ GPU runs. Blender packages: `lens/demo/<model>/{released,orient,lens,detail}.zip
     code('''DEMO = f"{OUT}/demo"
 if RUN["demo"] and PHOTOS:
     os.makedirs(DEMO, exist_ok=True)
+    from da3.io_utils import find_image_folder
+    PHOTOS = str(find_image_folder(PHOTOS))   # an uploaded folder / zip lands one level down; else: what was found
+    print("photos:", PHOTOS)
     # what the demo will do with these photos (EXIF only, no model): lenses, zoom, which photos D1 refines, warnings
     sh(["python", "scripts/lens_demo.py", "--images", PHOTOS, "--out", f"{DEMO}/plan", "--plan-only"], f"{LOGS}/demo_plan.log")
     print(open(f"{DEMO}/plan/plan_only.txt").read())

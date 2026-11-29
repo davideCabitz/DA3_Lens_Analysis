@@ -15,6 +15,35 @@ def list_images(folder: str | Path) -> list[Path]:
     return sorted(p for p in Path(folder).iterdir() if p.suffix.lower() in IMG_EXTS)
 
 
+def find_image_folder(folder: str | Path, min_images: int = 2) -> Path:
+    """`folder` if it holds at least `min_images` readable images (IMG_EXTS), else its only sub-folder (any depth)
+    that does: Kaggle and Drive put an uploaded folder or zip one level down. Otherwise FileNotFoundError with an
+    inventory of what is there (folders with images, file types, HEIC hint). Hidden / __MACOSX folders are ignored."""
+    from collections import Counter
+
+    root = Path(folder)
+    if not root.is_dir():
+        raise FileNotFoundError(f"photo folder not found: {root}")
+    if len(list_images(root)) >= min_images:
+        return root
+    visible = lambda p: not any(part.startswith((".", "__MACOSX")) for part in p.relative_to(root).parts)
+    dirs = [d for d in sorted(root.rglob("*")) if d.is_dir() and visible(d) and len(list_images(d)) >= min_images]
+    if len(dirs) == 1:
+        return dirs[0]
+    kinds = Counter(p.suffix.lower() or "(no extension)" for p in root.rglob("*") if p.is_file() and visible(p))
+    if dirs:
+        msg = [f"several folders with photos under {root}; use one of them:"]
+        msg += [f"  {d} ({len(list_images(d))} photos)" for d in dirs[:10]]
+    else:
+        msg = [f"no folder with >= {min_images} readable photos ({', '.join(IMG_EXTS)}) under {root}"]
+    msg.append("files found: " + (", ".join(f"{k} x {v}" for k, v in kinds.most_common(8)) if kinds else "none (empty)"))
+    if kinds.get(".heic") or kinds.get(".heif"):
+        msg.append("HEIC / HEIF photos cannot be read: export them as JPG with EXIF (iPhone: Settings > Photos > "
+                   "Transfer to Mac or PC > Automatic, then copy by cable; or Settings > Camera > Formats > Most "
+                   "Compatible for new photos). Photos sent through messaging apps lose the EXIF focal length")
+    raise FileNotFoundError("\n".join(msg))
+
+
 def read_rgb(path: str | Path) -> np.ndarray:
     img = cv2.imread(str(path), cv2.IMREAD_COLOR)
     if img is None:

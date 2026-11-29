@@ -423,7 +423,16 @@ def main():
                     help="only read the photos and their EXIF: lens per photo, planned resolution, warnings (no model)")
     args = ap.parse_args()
 
-    paths = list_images(args.images)
+    from da3.io_utils import find_image_folder
+
+    try:
+        folder = find_image_folder(args.images)   # an uploaded folder / zip lands one level down
+    except FileNotFoundError as e:
+        raise SystemExit(f"[lens_demo] {e}")
+    if folder != Path(args.images):
+        print(f"[lens_demo] photos found in the sub-folder {folder}")
+    args.images = str(folder)
+    paths = list_images(folder)
     if args.max_views:
         paths = paths[:: max(1, len(paths) // args.max_views)][: args.max_views]
     if len(paths) < 2:

@@ -308,6 +308,35 @@ def test_nest_into_aligns_the_detail_depth_and_keeps_the_base_cameras():
     assert base["hw"] == [(20, 30), (20, 30)] and base["depth"][1] is coarse      # inputs not modified
 
 
+def test_find_image_folder_descends_into_the_upload_folder_and_explains_failures(tmp_path):
+    from da3.io_utils import find_image_folder
+
+    up = tmp_path / "dataset" / "FountainZoom"                                     # Kaggle: upload one level down
+    up.mkdir(parents=True)
+    for i in range(3):
+        (up / f"IMG_{i}.JPG").write_bytes(b"x")
+    (tmp_path / "dataset" / "__MACOSX").mkdir()
+    (tmp_path / "dataset" / "__MACOSX" / "._IMG_0.JPG").write_bytes(b"x")
+    (tmp_path / "dataset" / "__MACOSX" / "._IMG_1.JPG").write_bytes(b"x")
+    assert find_image_folder(tmp_path / "dataset") == up
+    assert find_image_folder(up) == up
+    heic = tmp_path / "heic"
+    heic.mkdir()
+    for i in range(3):
+        (heic / f"IMG_{i}.HEIC").write_bytes(b"x")
+    with pytest.raises(FileNotFoundError, match="HEIC"):
+        find_image_folder(heic)
+    two = tmp_path / "two"
+    for sub in ("a", "b"):
+        (two / sub).mkdir(parents=True)
+        for i in range(2):
+            (two / sub / f"{i}.jpg").write_bytes(b"x")
+    with pytest.raises(FileNotFoundError, match="several folders"):
+        find_image_folder(two)
+    with pytest.raises(FileNotFoundError, match="not found"):
+        find_image_folder(tmp_path / "missing")
+
+
 def test_plan_v3_gates_separate_pixels_from_tokens():
     import importlib.util
     from pathlib import Path

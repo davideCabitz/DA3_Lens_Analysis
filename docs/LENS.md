@@ -6,6 +6,13 @@
 nothing, because DA3's camera head barely sees zoom. Next step under discussion: §13 (zoomed photos as *detail*).
 Novelty update: the zoom = "moving closer" effect was published for *monocular* depth two weeks before our run (§7).
 
+**Plan v2 run (2026-11-27, same day, results in §12 "Plan v2"):**
+- P1 with the true zoom beats the released DA3 at every zoom (V1 PASS ×3).
+- Padded P1 is **not** confirmed as better than unpadded P1 (V2 INCONCLUSIVE ×3): it trades rotation for translation.
+- H_ang (V3): PASS at 1.5×, INCONCLUSIVE at 2× / 70%, FAIL at 3×. At 3× a few scenes break.
+- D1 nested detail: PASS on the primary protocol 2× (fine-structure error −52%, cameras unchanged). Its
+  pre-registered overall decision is n.a., because no benchmark scene qualifies at 3× (§10).
+
 Training-free, on the released weights (setting **[official]**). Write-up:
 [reports/enhancement_4_lens.md](../reports/enhancement_4_lens.md). How to run: [ENHANCEMENTS_RUNBOOK.md](ENHANCEMENTS_RUNBOOK.md)
 §3c. Statistics pre-registered in `configs/lens_analysis.yaml` (§6), fixed before any run.
@@ -249,6 +256,20 @@ before the affected results are read. `configs/lens_analysis.yaml` is unchanged.
   **widest** view as the reference, so every other view shrinks into the canvas. With at most half of the views zoomed
   (all v1 runs) this equals the lower median, so v1 results are unchanged; with 70% zoomed views (z2_f70) the old rule
   would have needed to grow normal views beyond the canvas and crashed.
+- **2026-11-27, plan v2 run (commit 4277ecd; no deviation, the plan was applied as written).** Two design flaws of the
+  plan itself, found when reading the results. Both are reported, not fixed after the fact:
+  1. **D1 cannot be tested at 3×.** `real_detail_only` needs originals ≥ zoom × 504 px. At 3× that is 1512 px:
+     - HiRoom originals are smaller (they qualify at 2×, not at 3×);
+     - 7Scenes is 640 px;
+     - DTU-64 has no depth ground truth in the harness (pose only).
+
+     So z3_f30 has 0 eligible scenes. The pre-registered rule "D1a and D1b PASS on *both* protocols" then gives n.a.
+     This should have been checked before fixing the plan. §13 had also promised D1 on DTU; the detail metrics in fact
+     come from HiRoom only.
+  2. **"No gain without real extra pixels" was the wrong expectation** (descriptive list). On 7Scenes, D1 also lowers
+     the gradient error (2×: 0.0069 → 0.0051). The padded pass shows a zoomed view on only 1/zoom of the grid. Part of
+     D1's gain therefore comes from more tokens on the same content, not from extra pixels. D1a cannot separate the
+     two (§13, next step).
 
 ## 11. Code map
 
@@ -310,6 +331,57 @@ Per dataset (z2_f30, AUC@30): P1 with the true zoom gives +15.3 on HiRoom, +15.2
 5. **AUC@3 barely moves** (+1.1): processing zoomed views smaller discards their fine detail. That is the gap §13
    wants to close.
 
+### Plan v2 (2026-11-27, DA3-Small [official], same 50 scenes; `configs/lens_analysis_v2.yaml`, SHA-256 511d60e7bbd0)
+
+Checks: 70 unit tests pass. Parity PASS for all six arms, `nest_oracle` included: bit-identical with no zoomed view;
+with zoom, the same cameras as padded and a larger export. The v1 runs were reused unchanged. Full tables: `lens/v2/summary_v2.md`.
+
+**Part A: padded P1 on the three protocols it had never seen** (98.3% CIs):
+
+| Protocol | native AUC@30 | unpadded P1 | padded P1 | V1 padded − native | V2 padded − unpadded | V3 padded scale ratio |
+|---|---|---|---|---|---|---|
+| z1p5_f30 | 55.4 | 72.1 | 73.1 | **PASS** +17.7 [14.5, 20.4] | INCONCLUSIVE +1.0 [−1.3, 3.0] | **PASS** 1.001 [0.988, 1.014] |
+| z2_f70 | 36.5 | 53.9 | 54.7 | **PASS** +18.3 [12.3, 23.7] | INCONCLUSIVE +0.8 [−3.7, 4.8] | INCONCLUSIVE 1.039 [1.016, 1.067] |
+| z3_f30 | 44.9 | 56.6 | 59.6 | **PASS** +14.7 [11.4, 17.9] | INCONCLUSIVE +3.0 [−0.1, 5.8] | **FAIL** 1.209 [1.064, 1.449] |
+
+Decision "padded P1 confirmed" (V1 and V2 on every protocol): **INCONCLUSIVE**. H_ang (V3): PASS / INCONCLUSIVE / FAIL.
+
+**Part B: D1 nested detail views** (97.5% CIs; nested − padded; zoomed views only):
+
+| Protocol | eligible scenes | D1a log-depth gradient error | D1b AbsRel | D1c cameras |
+|---|---|---|---|---|
+| z2_f30 | 30 (HiRoom) | **PASS** 0.0050 → 0.0024, Δ −0.0028 [−0.0032, −0.0023] | **PASS** 0.078 → 0.052, Δ −0.032 [−0.048, −0.016] | **PASS** (max \|Δ AUC@30\| 0.000) |
+| z3_f30 | 0 | n.a. | n.a. | **PASS** |
+
+Decision "D1 adds detail" (both protocols): **n.a.**, because z3 has no eligible scene (§10). Cost: 2 passes, 2× tokens,
+6.3 s instead of 3.3 s per scene.
+
+**What it means** (descriptive breakdowns from the per-view files, not gates)
+1. **Knowing the zoom fixes mixed lenses at every zoom tested.** Both P1 forms beat the released DA3 by +12 to +19
+   AUC@30 on all four protocols, and the zoomed–normal pairs gain +23 to +44. On phone photos the zoom is in EXIF, so
+   this is the usable form of P1.
+2. **Padded vs unpadded is a trade, not a win.**
+   - Padded gets translation and depth scale right more often (zoom–normal AUC@30 +7 to +16 over unpadded; scale
+     1.00–1.04 against 1.09–1.24 at ≤ 2×).
+   - It loses rotation accuracy every time (rotation-only −3 to −7, at z2_f70 −11 on HiRoom and 7Scenes).
+     Interpretation: the black frame takes up most of a zoomed view's tokens.
+   - Net AUC@30: on DTU-64 padded is ahead by +5 to +10. On HiRoom and 7Scenes it ties or loses (−5.6 to +2.8).
+   - The v1 "padded is best" was mostly DTU.
+3. **H_ang holds while the zoomed content has enough tokens.**
+   - At 1.5× the scale is exact (1.001).
+   - At 3× the zoomed content fills 1/9 of the canvas (about 12 × 12 patches). Most scenes stay fine (median 1.035;
+     geometric mean without the 5 worst scenes 1.05).
+   - A few low-texture HiRoom rooms break completely, with scale ratios of 4.9, 4.4 and 2.8. That is worse than the
+     released DA3 there (2.8), while unpadded P1 gives 1.1–1.7.
+   - So equal angular resolution is the right principle, but resolution becomes the limit at high zoom.
+4. **D1 works where it can be tested.**
+   - On HiRoom at 2× it halves the fine-structure error of the zoomed views, in 37 of 37 scenes with depth GT.
+   - Cameras are untouched, and the depth scale stays consistent (1.026 against 1.043 for padded).
+   - Caveats:
+     - D1 inherits padded's failures (the broken 3× scenes stay broken: 4.6, 4.2);
+     - part of the gain is token count, not extra pixels (§10). Without a token-matched control, the claim is "the
+       zoomed views' depth gets finer", not yet "real zoom adds detail".
+
 ## 13. Next step (under discussion, 2026-11-27): zoomed photos as *detail*, not noise
 
 A photo zoomed z× has z² times more pixels per square degree over its part of the scene. The released DA3 turns that into
@@ -362,7 +434,8 @@ detail where they look, while the rest of the reconstruction stays as P1 makes i
 - it is the slowest option;
 - our only LoRA attempt (#3) failed its gate.
 
-**Status 2026-11-27: steps 1 and 2 are implemented** and wait for their Kaggle run (notebook `10_lens`, part 3b):
+**Status 2026-11-27: steps 1 and 2 are implemented and were run** (results: §12 "Plan v2"). What was run (notebook
+`10_lens`, part 3b):
 - plan v2 pre-registered in `configs/lens_analysis_v2.yaml`:
   - Part A: V1 padded beats native, V2 padded beats canonical, V3 scale inside ±5%; protocols z1p5_f30, z3_f30,
     z2_f70;
@@ -375,9 +448,18 @@ detail where they look, while the rest of the reconstruction stays as P1 makes i
 - detail metric `detail_metrics`, computed at the GT resolution: scale-aligned AbsRel and log-depth gradient error.
 - Not done yet: the pose-conditioned variant of the detail pass (step 2 above) and D2.
 
-Proposed order (each step gated cheaply):
-1. a version-2 pre-registered plan that makes *padded* the P1 method (post-hoc so far) and confirms it on the secondary
-   protocols (pose-only, ~1 h);
-2. D1 on DTU (local accuracy in zoom footprints);
-3. D2-PnPf (L4 criterion);
-4. the photo demo with a zoomed statue set.
+Proposed order, revised after v2 (each step gated cheaply):
+1. ~~plan v2~~ done: P1 with the true zoom confirmed against the released DA3; padded vs unpadded undecided; D1 PASS
+   at 2×.
+2. **Token-matched control for D1** (one arm, z2_f30, ~10 min on one T4). Same as `nest_oracle`, except the detail pass
+   sees the zoomed view blurred to the padded resolution: downscaled by the zoom, then upscaled back. Same tokens, no
+   extra pixels.
+   - If nested beats this control on HiRoom, the real pixels matter.
+   - Pre-register it before running (v3).
+3. **The photo demo with real zoom** (statue or fountain: the same walk plus 2–3× iPhone shots, EXIF focal lengths).
+   - This is where D1 has real detail, and where P1 is deployable as it stands.
+   - Show released vs P1 vs P1 + D1 side by side, all with the same model.
+4. D2-PnPf (L4 criterion), only if unlabeled zoom is still wanted.
+- Not recommended:
+  - a "padded at ≤ 2×, unpadded above" rule: tuned on these results, so it would need new data to be claimed;
+  - D1 on full DTU: the harness has no DTU depth ground truth, so it needs a new loader and laser-scan scoring.

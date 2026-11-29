@@ -63,12 +63,16 @@ Top 3 from the multi-agent study (docs/da3_enhancement_report.md §4–5). Run t
   - [x] `10_lens` full run, DA3-Small (2026-11-27): L0 PASS, L1 PASS (scale ratio 1.893), L2 FAIL (1.168),
         L3 PASS but negligible (+0.21 AUC@30), L4 FAIL (zoom error 0.47). P1 with the true zoom: +16.0 AUC@30 (padded +19.3).
         Reports filled: reports/enhancement_4_lens.md, LENS.md §12
-  - [ ] copy `lens/results/*` (from `lens_results.zip`) into `experiments/results/`, commit
   - [ ] novelty: read the body of arXiv 2611.17903 ("Zoom In, Scale Out", monocular zoom = moving closer) before the slides
   - [x] plan v2 pre-registered (`configs/lens_analysis_v2.yaml`): Part A padded P1 confirmation, Part B D1 nested detail
   - [x] D1 implemented: arm `nest_oracle` (`src/da3/enhancements/lens/detail.py`, adapter), detail metric, notebook 10 part 3b
-  - [!] `10_lens` session 3 (plan v2, ~45 min, RESUME_FROM = the v1 output) -> send `lens/v2/summary_v2.md`
-  - [ ] D1 variant: detail pass in DA3's pose-conditioned mode (paper Sec. 3.2), after the v2 gates
+  - [x] `10_lens` session 3, plan v2 (2026-11-27, commit 4277ecd, 48 min):
+        - V1 PASS ×3 (+15 to +18 AUC@30); V2 INCONCLUSIVE ×3 (padded ≈ unpadded); V3 PASS / INCONCLUSIVE / FAIL;
+        - D1 PASS at 2× (gradient error −52%, cameras identical); D1 decision n.a. (no eligible 3× scene).
+        Reports: LENS.md §12 "Plan v2", reports/enhancement_4_lens.md §4.5
+  - [ ] copy `lens/results/*` from the v2 `lens_results.zip` (it contains the v1 records too) into `experiments/results/`, commit
+  - [ ] D1 token-matched control arm (detail pass on a blurred copy; pre-register as v3, z2_f30, ~10 min)
+  - [ ] D1 variant: detail pass in DA3's pose-conditioned mode (paper Sec. 3.2)
   - [ ] D2: PnPf zoom estimate for unlabeled zoom (gate: L4 criterion)
   - [ ] photo demo: needs a *zoomed* set (same walk + 2-3x details + some 0.5x, JPG with EXIF); the no-zoom statue set is single-lens
   - [x] notebook 04: COLMAP cameras for your photos (`CAMERAS = "colmap"`, `infer.py --poses`), `--conf-percentile 60`,

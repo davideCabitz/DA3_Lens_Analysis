@@ -78,8 +78,10 @@ lens-consistent DA3 (P1), derived from #2's finding that the depth scale follows
 Result 2026-11-27 (DA3-Small): the problem is real (zoomed views at depth scale ≈ zoom^0.92; pose AUC@30 79.8 -> 48.9).
 P1 with the true zoom gives +16 AUC@30, but DA3 cannot estimate the zoom itself (L4 FAIL), so the pre-registered deployable
 arm is negligible. The monocular "zoom = moving closer" effect is published (arXiv 2611.17903, cite it). Next step under
-discussion: zoomed photos as detail (LENS.md §13). Implemented 2026-11-27, waiting for Kaggle: plan v2
-(`configs/lens_analysis_v2.yaml`: padded P1 confirmation + D1 nested detail views, arm `nest_oracle`, `lens/detail.py`).
+discussion: zoomed photos as detail (LENS.md §13). Plan v2 run 2026-11-27 (`configs/lens_analysis_v2.yaml`, LENS.md §12):
+true-zoom P1 beats released at every zoom (V1 PASS ×3); padded vs unpadded P1 undecided (V2 INCONCLUSIVE, trades rotation
+for translation); H_ang fails at 3× on a few scenes; D1 nested detail (`nest_oracle`) PASS at 2×, decision n.a. (no 3×-eligible
+scene). Next: token-matched D1 control (v3), then the photo demo with real iPhone zoom (EXIF).
 
 ## Repository layout
 

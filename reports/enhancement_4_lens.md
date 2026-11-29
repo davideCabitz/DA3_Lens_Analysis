@@ -3,9 +3,12 @@
 **Status (2026-11-27): full run done on DA3-Small [official] (50 paired scenes, 4 protocols). DA3-Base and the photo
 demo were not run.**
 
-**Next (implemented, waiting for the Kaggle run):** plan v2 (`configs/lens_analysis_v2.yaml`, docs/LENS.md §13).
-- Part A confirms padded P1 on three protocols it has never seen.
-- Part B tests D1, "nested detail views" (`nest_oracle`): zoomed photos add detail instead of noise.
+**Plan v2 run (2026-11-27; `configs/lens_analysis_v2.yaml`; §4.5):**
+- P1 with the true zoom beats the released DA3 at every zoom (V1 PASS ×3, +15 to +18 AUC@30).
+- Padded P1 is not confirmed as better than unpadded P1 (V2 INCONCLUSIVE ×3).
+- H_ang (V3): PASS at 1.5×, INCONCLUSIVE at 2× / 70%, FAIL at 3×.
+- D1 nested detail views: PASS at 2× (fine-structure error of the zoomed views halved, cameras unchanged). The
+  pre-registered overall decision is n.a.: no benchmark scene has originals large enough for 3×.
 - The v1 results below are final.
 
 - **The problem is real and large.** When 30% of the views are zoomed 2×, released DA3 puts them at about half their
@@ -127,6 +130,53 @@ Not run yet. The statue set taken so far (34 photos, `Statua_No_Zoom`) uses one 
 it. A zoomed set is needed: the same walk plus 2–3× shots of the statue and details, and some 0.5× shots, as JPG with
 EXIF. The released-DA3 reconstruction of the no-zoom set is discussed in §6.
 
+### 4.5 Plan v2 (pre-registered after v1, before these runs; SHA-256 511d60e7bbd0)
+
+Checks: 70 unit tests. Parity PASS for all six arms (with no zoomed view `nest_oracle` is also bit-identical; with zoom,
+the same cameras as padded and a larger export). v1 runs reused; commit 4277ecd; ~48 min on 2× T4.
+
+**Part A: is padded P1 confirmed?** (98.3% CIs; AUC@30)
+
+| Protocol | native | unpadded P1 | padded P1 | V1 padded − native | V2 padded − unpadded | V3 padded scale ratio |
+|---|---|---|---|---|---|---|
+| z1p5_f30 | 55.4 | 72.1 | 73.1 | **PASS** +17.7 [14.5, 20.4] | INCONCL. +1.0 [−1.3, 3.0] | **PASS** 1.001 [0.988, 1.014] |
+| z2_f70 | 36.5 | 53.9 | 54.7 | **PASS** +18.3 [12.3, 23.7] | INCONCL. +0.8 [−3.7, 4.8] | INCONCL. 1.039 [1.016, 1.067] |
+| z3_f30 | 44.9 | 56.6 | 59.6 | **PASS** +14.7 [11.4, 17.9] | INCONCL. +3.0 [−0.1, 5.8] | **FAIL** 1.209 [1.064, 1.449] |
+
+Decision "padded P1 confirmed": **INCONCLUSIVE**.
+
+Descriptive, padded minus unpadded (AUC@30, all pairs):
+
+| Protocol | rotation only | translation only | HiRoom | 7Scenes | DTU-64 |
+|---|---|---|---|---|---|
+| z2_f30 | −3.6 / −2.9 / −1.0 | +1.4 / +1.1 / +10.2 | +1.4 | +0.4 | +9.4 |
+| z1p5_f30 | −3.0 / −2.0 / −0.8 | −0.1 / −0.3 / +5.9 | −0.4 | −0.6 | +5.3 |
+| z2_f70 | −11.4 / −11.5 / −2.5 | −0.5 / −3.2 / +11.4 | −1.6 | −5.6 | +9.9 |
+| z3_f30 | −6.5 / +1.6 / −1.1 | +0.8 / +3.0 / +10.1 | +0.5 | +2.8 | +8.9 |
+
+(rotation / translation columns: HiRoom / 7Scenes / DTU-64.)
+
+**Part B: D1 nested detail views** (97.5% CIs; nested − padded, zoomed views, scenes whose originals hold real extra
+pixels)
+
+| Protocol | eligible | D1a log-depth gradient error | D1b scale-aligned AbsRel | D1c cameras |
+|---|---|---|---|---|
+| z2_f30 | 30 (HiRoom) | **PASS** 0.0050 → 0.0024 (−0.0028 [−0.0032, −0.0023]) | **PASS** 0.078 → 0.052 (−0.032 [−0.048, −0.016]) | **PASS** max \|Δ AUC@30\| = 0.000 |
+| z3_f30 | 0 | n.a. | n.a. | **PASS** |
+
+Decision "D1 adds detail": **n.a.** (pre-registered as "PASS on both protocols"; z3 has no eligible scene: HiRoom
+originals are below 1512 px, 7Scenes is 640 px, DTU-64 has no depth GT in the harness).
+
+Descriptive, all scenes with depth GT (HiRoom + 7Scenes = 37), gradient error padded → nested:
+
+| | HiRoom | 7Scenes (no real extra pixels) | scenes improved |
+|---|---|---|---|
+| z2_f30 | 0.0045 → 0.0017 | 0.0069 → 0.0051 | 37 / 37 (AbsRel 31 / 37) |
+| z3_f30 | 0.0088 → 0.0017 | 0.0097 → 0.0052 | 37 / 37 (AbsRel 36 / 37) |
+
+Depth-scale ratio, nested vs padded: 1.026 vs 1.043 (z2), 1.183 vs 1.209 (z3). Cost: 2 passes, 76k tokens, 6.3 s
+instead of 3.3 s per scene.
+
 ## 5. Discussion
 
 1. **DA3 reads zoom as moving closer, inside one multi-view reconstruction.**
@@ -152,6 +202,24 @@ EXIF. The released-DA3 reconstruction of the no-zoom set is discussed in §6.
    - Interpretation; the pre-registered readout is "unclear".
 5. **What P1 cannot do:** AUC@3 barely moves (+1.1), because processing zoomed views smaller discards their fine
    detail. Using that detail is the next step (LENS.md §13).
+6. **Plan v2: the P1 gain is confirmed. "Padded is better" is not.**
+   - P1 with the true zoom beats the released DA3 on data the padded arm had never seen: +15 to +18 AUC@30 (V1).
+   - Against unpadded P1, padded wins on DTU-64 (+5 to +10, all translation). It ties or loses on HiRoom and 7Scenes.
+   - Padded always loses some rotation accuracy, which we attribute to the black frame taking most of a zoomed view's
+     tokens (interpretation).
+   - The v1 ranking "padded best" rested mostly on DTU.
+7. **H_ang holds as long as the zoomed content keeps enough tokens.**
+   - Exact scale at 1.5× (1.001).
+   - At 3× the median scene is fine (1.035), but a few low-texture HiRoom rooms break completely: scale ratios 4.9,
+     4.4 and 2.8. That is worse than the released DA3 (2.8) and unpadded P1 (1.1–1.7) on the same scenes.
+   - At 3× the content is about 12 × 12 patches inside the canvas.
+8. **D1: the zoomed views' depth gets finer at no cost to cameras or scale. Whether the gain comes from the extra
+   pixels is still open.**
+   - At 2× on HiRoom the fine-structure error halves, and every scene improves.
+   - But 7Scenes, whose crops hold no real extra pixels, also improves. Part of the gain is therefore "more tokens on
+     the same content".
+   - A token-matched control arm (the detail pass on a blurred copy) separates the two. It is the next cheap step
+     (LENS.md §13). D1 also inherits padded's failures at 3×.
 
 ## 6. Limitations and honest claims
 
@@ -161,9 +229,13 @@ EXIF. The released-DA3 reconstruction of the no-zoom set is discussed in §6.
   - Ours to claim: the multi-view effect (pose collapse, cross-view scale inconsistency), the mixed-lens Sec. 6
     protocol, training-free equal-angular-resolution inference in one multi-view pass, and the padded diagnostic.
   - Canonical-camera resampling: cite Metric3D. Known-intrinsics inputs: cite Pow3R / MapAnything.
-- **Synthetic zoom** (crop and upsample) on the benchmark; real extra detail only on DTU (1600 × 1200).
-- **After-the-fact readings:** the padded variant as the best P1, and "P1 with EXIF zoom" as the deployable form. A
-  version-2 pre-registered plan should confirm them.
+- **Synthetic zoom** (crop and upsample) on the benchmark. The crops hold real extra detail on HiRoom at 2× (not at 3×)
+  and on DTU (1600 × 1200, pose only in the harness); never on 7Scenes.
+- **After-the-fact readings:**
+  - "P1 with EXIF zoom" as the deployable form: plan v2 confirmed its gain on new protocols (V1).
+  - "Padded is the best P1": not confirmed (V2 INCONCLUSIVE).
+- **Plan v2 design flaw:** D1 at 3× had no eligible scene, so the D1 decision is n.a. (LENS.md §10). The D1 detail
+  numbers come from HiRoom only, not from DTU as LENS.md §13 first planned.
 - **Not computed:** F1 for the true-zoom arms; DA3-Base; ETH3D / ScanNet++ (compute budget).
 - **Released-DA3 photo reconstruction (statue, no zoom, 34 photos around the fountain): a mess.**
   - Not caused by P1 (not involved).

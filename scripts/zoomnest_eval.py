@@ -10,8 +10,10 @@ Sub-commands, in the order notebook 11_zoomnest runs them:
                  dataset's selector) and the evaluation footprints (frames whose GT surface enters each region)
   parity    GPU  gate Z0 with the released weights: no zoomed photo => every arm bit-identical to the released
                  adapter; with a zoomed photo: level-1 cameras identical across arms, level 2 runs, exports finite
-  views     CPU  (next step) ROI metrics of one run written by eval_bench.py --zoomnest
-  analyse   CPU  (next step) pre-registered gates Z1-Z5, tables, records
+  views     CPU  ROI metrics of one run written by eval_bench.py --zoomnest (one arm, one dataset): fine-structure
+                 error and AbsRel in the plan's (region, frame) footprints at GT resolution (ETH3D, HiRoom), local
+                 Chamfer distance of the fused reconstruction in the region boxes (DTU), pose AUC per scene
+  analyse   CPU  pre-registered gates Z0-Z5 (configs/zoomnest_analysis.yaml), tables, summary.md
 
 Setting [official]: the released weights, network unchanged.
 
@@ -37,6 +39,44 @@ import torch
 
 REPO = Path(__file__).resolve().parents[1]
 CONFIG = REPO / "configs" / "zoomnest_analysis.yaml"
+# protocol v2 (2026-11-30, before any arm ran; ZOOMNEST.md §14): ETH3D's laser GT covers ~10% of a DSLR image, so the
+# region selector's 60% valid-GT rule (from #2) left 32 of 44 zoomed photos without a region. v2: 20% for ETH3D, and a
+# source frame without a region hands its slot to the next frame of a seeded fallback order. HiRoom / DTU: unchanged.
+PROTOCOL_VERSION = 2
+MIN_VALID = {"eth3d": 0.2}          # select_regions' min_valid (default 0.6, as in #2)
+
+
+def dtu_gt(bench_root: str, scene: str):
+    """DTU GT surface (mm) as the released harness evaluates it: Points/stl/stl{id:03}_total.ply, kept above the
+    ground plane of SampleSet/mvs_data/ObsMask/Plane{id}.mat."""
+    import open3d as o3d
+    from scipy.io import loadmat
+
+    sid = int(scene[4:])
+    root = Path(bench_root) / "dtu"
+    P = np.asarray(o3d.io.read_point_cloud(str(root / "Points" / "stl" / f"stl{sid:03}_total.ply")).points, np.float64)
+    plane = root / "SampleSet" / "mvs_data" / "ObsMask" / f"Plane{sid}.mat"
+    if plane.exists():
+        pl = np.asarray(loadmat(str(plane))["P"], np.float64).reshape(1, 4)
+        P = P[(np.c_[P, np.ones(len(P))] * pl).sum(-1) > 0]
+    return P
+
+
+def visible_region(P, K, w2c, box, hw, bin_px: int = 4, tol: float = 0.01):
+    """GT points visible in a frame's region box (z-buffer on bin_px bins: points within tol of the nearest one)."""
+    from da3.enhancements.zoomnest.geometry import inside, project
+
+    uv, z = project(P, K, w2c)
+    x0, y0, w, h = box
+    ok = inside(uv, hw) & (z > 0) & (uv[:, 0] >= x0) & (uv[:, 0] < x0 + w) & (uv[:, 1] >= y0) & (uv[:, 1] < y0 + h)
+    P, uv, z = P[ok], uv[ok], z[ok]
+    if not len(P):
+        return P
+    b = (uv[:, 1] // bin_px).astype(np.int64) * (int(hw[1]) // bin_px + 1) + (uv[:, 0] // bin_px).astype(np.int64)
+    order = np.unique(b, return_inverse=True)[1]
+    zmin = np.full(order.max() + 1, np.inf)
+    np.minimum.at(zmin, order, z)
+    return P[z <= zmin[order] * (1.0 + tol)]
 
 
 def jdump(obj, path):
@@ -223,7 +263,7 @@ def cmd_protocol(args):
     ds = MV.get(data)()
     scenes = list(ds.SCENES)[: args.max_scenes] if args.max_scenes > 0 else list(ds.SCENES)
     zipr = ZipReader(args.eth3d_zip, "eth3d") if (data == "eth3d" and args.eth3d_zip) else None
-    plan = {"version": 1, "dataset": data, "config": str(Path(args.config).name), "config_sha256": sha,
+    plan = {"version": 1, "protocol_version": PROTOCOL_VERSION, "dataset": data, "config": str(Path(args.config).name), "config_sha256": sha,
             "max_frames": args.max_frames, "selector": selector, "zooms": zlist, "scenes": {}, "skipped": {}}
     for scene in scenes:
         sd = ds.get_data(scene)
@@ -240,28 +280,44 @@ def cmd_protocol(args):
         read = gt_reader(data, sd, zipr)
         seed = (zlib.crc32(f"{data}/{scene}".encode()) ^ int(pc["zoom_source_seed"])) & 0x7FFFFFFF
         srcs = pick_sources(len(files), len(zlist), seed)
-        zooms, regions = [], []
-        for zid, (s, z) in enumerate(zip(srcs, zlist)):
-            img = read_rgb(files[s])
-            if selector == "oracle":
-                gt = read(files[s]) if read is not None else None
-                if gt is None or gt.shape[:2] != img.shape[:2]:
-                    plan["skipped"][f"{scene}#{zid}"] = "oracle selector without full-resolution GT depth"
-                    continue
-            else:
-                gt = np.ones(img.shape[:2], np.float32)
-            boxes = select_regions(gt, zoom=z, n=1, mode=selector, image=img, seed=seed + zid)
-            if not boxes:
-                plan["skipped"][f"{scene}#{zid}"] = "no region with enough valid GT"
+        fallback = [int(j) for j in np.random.default_rng(seed + 1).permutation(len(files)) if int(j) not in srcs]
+        used = set(srcs)
+        min_valid = MIN_VALID.get(data, 0.6)
+        stl = dtu_gt(args.bench_root, scene) if data == "dtu" else None
+        zooms, regions, dtu_evals = [], [], []
+        for zid, z in enumerate(zlist):
+            tries = [srcs[zid]] + [j for j in fallback if j not in used]
+            box = None
+            for s in tries:
+                img = read_rgb(files[s])
+                if selector == "oracle":
+                    gt = read(files[s]) if read is not None else None
+                    if gt is None or gt.shape[:2] != img.shape[:2]:
+                        continue
+                else:
+                    gt = np.ones(img.shape[:2], np.float32)
+                boxes = select_regions(gt, zoom=z, n=1, mode=selector, image=img, seed=seed + zid, min_valid=min_valid)
+                if boxes:
+                    box = [int(v) for v in boxes[0]]
+                    used.add(s)
+                    break
+            if box is None:
+                plan["skipped"][f"{scene}#{zid}"] = f"no frame with a region (min_valid {min_valid})"
                 continue
-            box = [int(v) for v in boxes[0]]
-            zooms.append({"id": zid, "source": keys[s], "zoom": z, "box": box, "selector": selector})
+            zooms.append({"id": zid, "source": keys[s], "zoom": z, "box": box, "selector": selector,
+                          "fallback": s != srcs[zid]})
             if selector == "oracle":
                 X = region_points(gt, gt_K[s], gt_w2c[s], box, stride=4)
                 if len(X) >= 50:
                     lo, hi = region_box(X)
                     regions.append({"zoom_id": zid, "source_index": s, "lo": lo, "hi": hi})
-        evals = []
+            elif stl is not None:
+                X = visible_region(stl, gt_K[s], gt_w2c[s], box, img.shape[:2])
+                if len(X) >= 50:
+                    lo, hi = region_box(X)
+                    dtu_evals.append({"zoom_id": zid, "lo": np.asarray(lo).tolist(), "hi": np.asarray(hi).tolist(),
+                                      "n_gt_visible": int(len(X))})
+        evals = list(dtu_evals)
         if regions and read is not None:
             counts = {r["zoom_id"]: {} for r in regions}
             for j, f in enumerate(files):
@@ -356,8 +412,285 @@ def cmd_parity(args):
     print(("[parity] Z0 PASS" if all_pass else "[parity] Z0 FAILED") + (" | sanity PASS" if sanity else " | sanity FAILED (see checks)"))
 
 
-def cmd_todo(args):
-    raise SystemExit(f"'{args.cmd}' is implemented in the next step (docs/ZOOMNEST.md §13)")
+# ============================================================================= views (CPU): ROI metrics of one run
+def _finite_mean(xs):
+    xs = [x for x in xs if x is not None and np.isfinite(x)]
+    return float(np.mean(xs)) if xs else float("nan")
+
+
+def cmd_views(args):
+    from da3.enhancements.zoomnest import ZoomNestSpec, norm_key
+    from da3.enhancements.zoomnest.adapter import META_FILE
+    from da3.enhancements.zoomnest.fusion import fused_points
+    from da3.enhancements.zoomnest.geometry import to44, unproject
+    from da3.enhancements.zoomnest.metrics import (l2_entries_from_meta, local_chamfer, predicted_depth_at,
+                                                   region_frame_metrics, rois_from_meta)
+    from da3.enhancements.zoomnest.protocol import footprint_mask
+    from da3.eval.harness import evaluation_dir, load_scene_exports, unposed_scenes
+    from da3.eval.metrics import align_sim3_ransac, pose_metrics
+
+    absolutise(args, "out", "bench_root", "work_root", "official_src", "eth3d_zip", "plan")
+    plan = json.load(open(args.plan))
+    data = plan["dataset"]
+    MV, work_root = open_harness(args)
+    ds = MV.get(data)()
+    zipr = ZipReader(args.eth3d_zip, "eth3d") if (data == "eth3d" and args.eth3d_zip) else None
+    work_dir = evaluation_dir(work_root, args.tag)
+    rows, spec_text = [], None
+    for scene, exports in unposed_scenes(work_dir, data).items():
+        if not (exports / META_FILE).exists():
+            print(f"[views] {data}/{scene}: no {META_FILE} (not a --zoomnest run?), skipped")
+            continue
+        sc = load_scene_exports(exports)
+        meta = dict(np.load(exports / META_FILE))
+        spec_text = str(meta["spec"])
+        spec = ZoomNestSpec.parse(spec_text)
+        res = sc["results"]
+        info = json.loads(str(meta["info"]))
+        pm = pose_metrics(res["extrinsics"], sc["gt_extrinsics"])
+        row = {"data": data, "scene": scene, "arm": spec.arm, "auc30": 100 * pm["auc30"], "auc03": 100 * pm["auc03"],
+               "tokens": int(meta["tokens"]), "passes": int(meta["passes"]), "time_s": float(meta["time_s"]),
+               "n_rois": int(meta["n_rois"]), "n_level2": int(meta["n_level2"]),
+               "fallbacks": sum(1 for r in info.get("rois", []) if r.get("fallback")),
+               "nest": [r.get("nest", "") for r in info.get("rois", [])]}
+        entry = plan["scenes"].get(f"{data}/{scene}")
+        if entry is None:
+            rows.append(row)
+            continue
+        keys = [norm_key(f) for f in sc["image_files"]]
+        is_l2 = spec.level2 and "depth1" in meta
+        rois = rois_from_meta(meta) if "roi_lo" in meta else []
+        zoom_of = {z["id"]: float(z["zoom"]) for z in entry["zooms"]}
+        if data in ("eth3d", "hiroom"):
+            read = gt_reader(data, ds.get_data(scene), zipr)
+            gtK = [np.asarray(k, np.float64) for k in entry["gt_K"]]
+            gtW = [to44(np.asarray(w, np.float64)) for w in entry["gt_w2c"]]
+            cache, pairs = {}, []
+            for ev in entry["eval"]:
+                for key in ev["frames"]:
+                    if key not in keys:
+                        continue
+                    j = keys.index(key)
+                    if j not in cache:
+                        cache[j] = read(sc["image_files"][j])
+                    g = cache[j]
+                    if g is None:
+                        continue
+                    mask = footprint_mask(g, gtK[j], gtW[j], np.asarray(ev["lo"]), np.asarray(ev["hi"]))
+                    own = l2_entries_from_meta(meta, src=j) if is_l2 else []
+                    if is_l2:
+                        fn = (lambda pts, j=j, own=own, g=g: predicted_depth_at(
+                            pts, j, g.shape, meta["depth1"][j], meta["K1"][j], meta["w2c1"][j], rois, own,
+                            spec.blend_band))
+                    else:
+                        fn = (lambda pts, j=j, g=g: predicted_depth_at(pts, j, g.shape, res["depth"][j]))
+                    m = region_frame_metrics(g, mask, fn)
+                    pairs.append({"zoom_id": ev["zoom_id"], "zoom": zoom_of.get(ev["zoom_id"]), "frame": j,
+                                  "own_level2": bool(own), **m})
+            row["pairs"] = pairs
+            row["roi_fine"] = _finite_mean([p["grad"] for p in pairs])
+            row["roi_absrel"] = _finite_mean([p["abs_rel"] for p in pairs])
+            for z in sorted({p["zoom"] for p in pairs if p["zoom"] is not None}):
+                row[f"roi_fine_z{z:g}"] = _finite_mean([p["grad"] for p in pairs if p["zoom"] == z])
+        elif data == "dtu":
+            stl = dtu_gt(args.bench_root, scene)
+            n_exp = int(meta["n_export"])
+            if "depth1" in meta:
+                level1 = [(meta["depth1"][i], meta["K1"][i], meta["w2c1"][i]) for i in range(len(meta["depth1"]))]
+            else:   # released_1x: the frames only
+                level1 = [(res["depth"][i], res["intrinsics"][i], res["extrinsics"][i]) for i in range(n_exp)]
+            l2 = l2_entries_from_meta(meta) if is_l2 else []
+            finest = None
+            if spec.arm == "fuse_only" and rois:
+                finest = {}
+                for ri, r in enumerate(info.get("rois", [])):
+                    fps = []
+                    for z in r.get("zoomed", []):
+                        X, (rr, cc) = unproject(meta["depth1"][z], meta["K1"][z], meta["w2c1"][z], stride=2)
+                        ins = rois[ri].contains(X)
+                        fps.append(meta["depth1"][z][rr[ins], cc[ins]] / float(meta["K1"][z][0, 0]))
+                    allfp = np.concatenate(fps) if fps else np.zeros(0)
+                    finest[ri] = float(np.median(allfp)) if len(allfp) else None
+            P, _ = fused_points(level1, rois if (l2 or finest) else [], l2, spec.footprint_ratio, finest=finest)
+            R, t, s, _ = align_sim3_ransac(sc["gt_extrinsics"], res["extrinsics"],
+                                           ransac=len(res["extrinsics"]) >= 10, seed=42)
+            Pg = s * P @ R.T + t
+            cds = []
+            for ev in entry["eval"]:
+                m = local_chamfer(Pg, stl, ev["lo"], ev["hi"])
+                cds.append({"zoom_id": ev["zoom_id"], "zoom": zoom_of.get(ev["zoom_id"]), **m})
+            row["cd_regions"] = cds
+            row["local_cd"] = _finite_mean([c["local_cd"] for c in cds])
+            row["local_acc"] = _finite_mean([c["acc"] for c in cds])
+            row["local_comp"] = _finite_mean([c["comp"] for c in cds])
+        rows.append(row)
+        shown = [f"{k}={row[k]:.4g}" for k in ("roi_fine", "roi_absrel", "local_cd", "auc30")
+                 if isinstance(row.get(k), float)]
+        print(f"[views] {args.tag} {data}/{scene}: " + ", ".join(shown))
+    if spec_text is None:
+        raise SystemExit(f"no ZoomNest exports for tag {args.tag} in {work_dir}")
+    jdump({"tag": args.tag, "weights": args.weights, "dataset": data, "spec": spec_text,
+           "arm": ZoomNestSpec.parse(spec_text).arm, "plan_sha256": plan.get("config_sha256"),
+           "protocol_version": plan.get("protocol_version", 1), "rows": rows}, args.out)
+
+
+# ============================================================================= analyse (CPU): gates Z0-Z5
+def _boot(tab_t, tab_r, keys, stat, n, seed, level):
+    """Estimate and stratified (by dataset) scene-bootstrap CI of stat(test values, reference values)."""
+    keys = [k for k in keys if np.isfinite(tab_t.get(k, np.nan)) and np.isfinite(tab_r.get(k, np.nan))]
+    if len(keys) < 2:
+        return float("nan"), float("nan"), float("nan"), len(keys)
+    t = np.array([tab_t[k] for k in keys])
+    r = np.array([tab_r[k] for k in keys])
+    est = stat(t, r)
+    rng = np.random.default_rng(seed)
+    groups = defaultdict(list)
+    for i, k in enumerate(keys):
+        groups[k[0]].append(i)
+    vals = []
+    for _ in range(n):
+        idx = np.concatenate([rng.choice(g, size=len(g), replace=True) for g in groups.values()])
+        vals.append(stat(t[idx], r[idx]))
+    a = (1.0 - level) / 2.0
+    return float(est), float(np.nanquantile(vals, a)), float(np.nanquantile(vals, 1 - a)), len(keys)
+
+
+def decide(lo, hi, rule, thr):
+    """Three-way decision from a CI: 'below' (CI entirely < thr), 'at_most' / 'ratio_at_most' (CI <= thr),
+    'at_least' (CI >= thr); FAIL when the CI lies entirely on the wrong side."""
+    if not (np.isfinite(lo) and np.isfinite(hi)):
+        return "n.a."
+    if rule == "below":
+        return "PASS" if hi < thr else ("FAIL" if lo > thr else "INCONCLUSIVE")
+    if rule in ("at_most", "ratio_at_most"):
+        return "PASS" if hi <= thr else ("FAIL" if lo > thr else "INCONCLUSIVE")
+    if rule == "at_least":
+        return "PASS" if lo >= thr else ("FAIL" if hi < thr else "INCONCLUSIVE")
+    raise ValueError(rule)
+
+
+def cmd_analyse(args):
+    from da3.compare import load_records
+
+    cfg, sha = load_config(args.config)
+    n_boot, seed = int(cfg["bootstrap"]["n"]), int(cfg["bootstrap"]["seed"])
+    records = {r["tag"]: r for r in load_records(args.results_root)} if args.results_root else {}
+    tabs = defaultdict(dict)      # (model, arm) -> {(data, scene): row}
+    for p in sorted(Path(args.out_dir).glob("views_*.json")):
+        v = json.load(open(p))
+        m = v["weights"].split(":", 1)[-1]
+        for r in v["rows"]:
+            row = dict(r)
+            rec = records.get(v["tag"], {}).get("sec6_per_scene", {}).get(f"{r['data']}_recon_unposed", {}).get(r["scene"], {})
+            row["f1"] = 100 * float(rec["fscore"]) if "fscore" in rec else float("nan")
+            row["cd"] = float(rec["overall"]) if "overall" in rec else float("nan")
+            tabs[(m, v["arm"])][(r["data"], r["scene"])] = row
+
+    def col(m, arm, metric, datasets):
+        return {k: float(row.get(metric, np.nan)) for k, row in tabs.get((m, arm), {}).items() if k[0] in datasets}
+
+    def diff(t, r):
+        return float(np.mean(t - r))
+
+    def ratio(t, r):
+        return float(np.sum(t) / np.sum(r))
+
+    G = cfg["gates"]
+    fine_ds = list(G["Z1"]["datasets"])
+    all_ds = ["eth3d", "dtu", "hiroom"]
+    results = {}
+    md = ["# Enhancement #5 · ZoomNest · pre-registered gates", "",
+          f"Config `{Path(args.config).name}` SHA-256 `{sha[:12]}` (frozen: e6506c9aacd6). Setting [official]. "
+          "Scene-bootstrap CIs stratified by dataset; three-way decisions (docs/ZOOMNEST.md §7).", ""]
+    for m in sorted({k[0] for k in tabs}):
+        res = {}
+
+        def gate(name, test, ref, metric, datasets, rule, thr, level, stat=diff):
+            if (m, test) not in tabs or (m, ref) not in tabs:
+                res[name] = {"test": test, "reference": ref, "metric": metric, "decision": "n.a. (arm not run)"}
+                return "n.a."
+            t, r = col(m, test, metric, datasets), col(m, ref, metric, datasets)
+            est, lo, hi, n = _boot(t, r, list(t), stat, n_boot, seed, level)
+            dec = decide(lo, hi, rule, thr)
+            res[name] = {"test": test, "reference": ref, "metric": metric, "datasets": datasets, "estimate": est,
+                         "ci": [lo, hi], "level": level, "n_scenes": n, "rule": f"{rule} {thr}", "decision": dec}
+            return dec
+
+        z0 = {}
+        for arm in ("fuse_only", "zoomnest", "zoomnest_x2", "zoomnest_view", "zoomnest_mono", "zoomnest_mixed"):
+            if (m, arm) in tabs and (m, "released") in tabs:
+                a, b = col(m, arm, "auc30", all_ds), col(m, "released", "auc30", all_ds)
+                d = [abs(a[k] - b[k]) for k in a if k in b and np.isfinite(a[k]) and np.isfinite(b[k])]
+                z0[arm] = {"max_abs_diff_auc30": max(d) if d else float("nan"), "pass": bool(d) and max(d) <= 0.05}
+        res["Z0"] = {"per_arm": z0, "decision": ("n.a." if not z0 else
+                                                 "PASS" if all(v["pass"] for v in z0.values()) else "FAIL")}
+        z1 = gate("Z1", "zoomnest_gtcam", "released", "roi_fine", fine_ds, "ratio_at_most", G["Z1"]["threshold"],
+                  G["Z1"]["ci_level"], stat=ratio)
+        a = gate("Z2a", "zoomnest", "released", "roi_fine", fine_ds, "below", 0.0, G["Z2"]["a"]["ci_level"])
+        b = gate("Z2b", "zoomnest", "released", "local_cd", ["dtu"], "below", 0.0, G["Z2"]["b"]["ci_level"])
+        c = gate("Z2c", "zoomnest", "released", "roi_absrel", fine_ds, "at_most", G["Z2"]["c"]["margin"], 0.95)
+        d1 = gate("Z2d_f1", "zoomnest", "released", "f1", ["eth3d", "hiroom"], "at_least", G["Z2"]["d"][0]["margin"], 0.95)
+        d2 = gate("Z2d_cd", "zoomnest", "released", "cd", ["dtu"], "at_most", G["Z2"]["d"][1]["margin"], 0.95)
+        if a == "n.a.":
+            z2 = "n.a."
+        else:
+            z2 = "PASS" if (a == "PASS" and b != "FAIL" and c == "PASS" and d1 in ("PASS", "n.a.")
+                            and d2 in ("PASS", "n.a.")) else "not passed"
+        res["Z2"] = {"decision": z2, "rule": G["Z2"]["decision"],
+                     "note": "Z2d n.a. (no reconstruction score for the arm) is reported, it does not block"}
+        if z2 == "PASS":
+            z3 = gate("Z3", "zoomnest_x2", "zoomnest", "roi_fine", fine_ds, "below", 0.0, 0.95)
+            best = "zoomnest_x2" if z3 == "PASS" else "zoomnest"
+            gate("Z4", best, "released_hi", "roi_fine", fine_ds, "below", 0.0, 0.95)
+        else:
+            res["Z3"] = {"decision": "not tested (fixed sequence: Z2 did not pass)"}
+            res["Z4"] = {"decision": "not tested (fixed sequence)"}
+        table = {}
+        for (mm, arm), tab in sorted(tabs.items()):
+            if mm != m:
+                continue
+            t = {k: _finite_mean([row.get(k, np.nan) for row in tab.values()])
+                 for k in ("roi_absrel", "local_cd", "auc30", "auc03", "f1", "cd", "tokens", "time_s", "n_level2", "fallbacks")}
+            t["roi_fine"] = _finite_mean([row.get("roi_fine", np.nan) for (dd, _), row in tab.items() if dd in fine_ds])
+            for dset in ("eth3d", "hiroom"):
+                t[f"roi_fine_{dset}"] = _finite_mean([row.get("roi_fine", np.nan) for (dd, _), row in tab.items() if dd == dset])
+            table[arm] = t
+        res["table"] = table
+        results[m] = res
+        md += [f"## {m}", "", "| Gate | Test vs reference | Metric | Estimate [CI] | Rule | Decision |",
+               "|---|---|---|---|---|---|"]
+        for g in ("Z1", "Z2a", "Z2b", "Z2c", "Z2d_f1", "Z2d_cd", "Z3", "Z4"):
+            e = res.get(g, {})
+            if "estimate" in e:
+                md.append(f"| {g} | {e['test']} vs {e['reference']} | {e['metric']} ({', '.join(e['datasets'])}) | "
+                          f"{e['estimate']:.4g} [{e['ci'][0]:.4g}, {e['ci'][1]:.4g}] "
+                          f"({int(100 * e['level'] + 0.5)}%, n={e['n_scenes']}) | {e['rule']} | **{e['decision']}** |")
+            elif e:
+                md.append(f"| {g} | {e.get('test', '')} vs {e.get('reference', '')} | | | | {e['decision']} |")
+        md += ["", f"Z0 (construction): **{res['Z0']['decision']}** · Z1 (headroom; FAIL = stop): **{z1}** · "
+               f"Z2 (\"{G['Z2']['decision']}\"): **{z2}**", "",
+               "| Arm | fine-structure error (ETH3D + HiRoom) | ETH3D | HiRoom | ROI AbsRel | DTU local CD (mm) | AUC@30 | "
+               "F1 | DTU CD | tokens | s / scene | level-2 views | fallbacks |",
+               "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        for arm, t in table.items():
+            md.append(f"| {arm} | {t['roi_fine']:.5f} | {t['roi_fine_eth3d']:.5f} | {t['roi_fine_hiroom']:.5f} | "
+                      f"{t['roi_absrel']:.4f} | {t['local_cd']:.3f} | {t['auc30']:.1f} | {t['f1']:.1f} | {t['cd']:.3f} | "
+                      f"{t['tokens']:.0f} | {t['time_s']:.1f} | {t['n_level2']:.1f} | {t['fallbacks']:.1f} |")
+        md.append("")
+    if "da3-base" in results and "da3-small" in results:
+        z5 = results["da3-base"]["Z2"]["decision"]
+        results["Z5"] = {"decision": z5,
+                         "claim_every_model": bool(results["da3-small"]["Z2"]["decision"] == "PASS" and z5 == "PASS")}
+        md.append(f"**Z5 (DA3-Base repeats Z2): {z5}** · claim 'more detail for every model': "
+                  f"{results['Z5']['claim_every_model']}")
+    out = Path(args.out_dir)
+    jdump({"config_sha256": sha, "results": results}, out / "analysis.json")
+    gates = {m: {g: r.get(g, {}).get("decision") for g in ("Z0", "Z1", "Z2a", "Z2b", "Z2c", "Z2d_f1", "Z2d_cd", "Z2",
+                                                          "Z3", "Z4")}
+             for m, r in results.items() if isinstance(r, dict) and "Z0" in r}
+    jdump(gates, out / "gates.json")
+    (out / "summary.md").write_text("\n".join(md), encoding="utf-8")
+    print("\n".join(md))
 
 
 def main():
@@ -394,12 +727,22 @@ def main():
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     p.add_argument("--out", required=True)
 
-    for name in ("views", "analyse"):
-        sub.add_parser(name)
+    p = sub.add_parser("views")
+    harness_args(p)
+    p.add_argument("--tag", required=True)
+    p.add_argument("--plan", required=True, help="the dataset's frozen plan (zoomnest_eval.py protocol)")
+    p.add_argument("--weights", default="official:da3-small")
+    p.add_argument("--eth3d-zip", default="")
+    p.add_argument("--out", required=True)
+
+    p = sub.add_parser("analyse")
+    p.add_argument("--out-dir", required=True, help="folder with the views_*.json files")
+    p.add_argument("--results-root", default="", help="standard result records (per-scene F1 / DTU CD of the harness)")
+    p.add_argument("--config", default=str(CONFIG))
 
     args = ap.parse_args()
-    {"inspect": cmd_inspect, "protocol": cmd_protocol, "parity": cmd_parity, "views": cmd_todo,
-     "analyse": cmd_todo}[args.cmd](args)
+    {"inspect": cmd_inspect, "protocol": cmd_protocol, "parity": cmd_parity, "views": cmd_views,
+     "analyse": cmd_analyse}[args.cmd](args)
 
 
 if __name__ == "__main__":

@@ -117,10 +117,13 @@ Top 3 from the multi-agent study (docs/da3_enhancement_report.md §4–5). Run t
   - [x] implemented 2026-11-30 (not run): `src/da3/enhancements/zoomnest/` (spec, geometry, roi, views, nest, fusion,
         protocol, adapter), `tests/test_zoomnest.py`, `eval_bench.py --zoomnest`, `zoomnest_eval.py` inspect / protocol /
         parity, notebook `11_zoomnest` parts 0-1
-  - [!] `11_zoomnest` session 1 (tests, gate Z0, data, inspect, plans) -> send parity_da3-small.json, inspect.json,
-        plan summary; keep the output (plans are fixed)
-  - [ ] `zoomnest_eval.py` views (ROI fine-structure error; DTU local Chamfer after inspect) + analyse (Z1-Z5);
-        notebook parts 2-4; `scripts/zoomnest_demo.py` (Fountain_Zoom, R1 held-out 2x photos)
+  - [x] `11_zoomnest` session 1 (2026-11-30): 98 tests pass, Z0 PASS (Small); inspect: ETH3D laser GT ~10% of a
+        photo, DTU GT = STL + Plane (no per-image depth); HiRoom / DTU plans OK, ETH3D plan 12 / 44 zoomed photos
+  - [x] fixes before any gate run (ZOOMNEST.md §14): level-2 margin applied twice; protocol v2 (ETH3D min_valid 0.2 +
+        fallback source frames); DTU regions from visible STL points; `views` / `analyse`; notebook parts 2-5
+  - [!] `11_zoomnest` session 2 (RESUME_FROM = session-1 output): Z0 v2, Z1 (stop on FAIL), Z2-Z4 (Small), Z5 (Base)
+        -> send summary.md, gates.json; commit zoomnest/results/*
+  - [ ] `scripts/zoomnest_demo.py` (Fountain_Zoom, R1 held-out 2x photos, R2 blind A/B, R3, R4)
   - [ ] Z1 headroom (Small, ETH3D + HiRoom) -> go / no-go; Z2-Z4 (Small); Z5 (Base); `released_1x` vs paper Tab. 2 / 3
   - [ ] photo demo on Fountain_Zoom (held-out IMG_4877 / IMG_4883 + partners 4878 / 4884): R1-R4; Blender blind A/B
         (>= 3 viewers); optional 5x set (recipe ZOOMNEST.md §8)

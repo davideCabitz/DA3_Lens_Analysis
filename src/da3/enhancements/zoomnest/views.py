@@ -56,11 +56,13 @@ def tile_offsets(w_req: float, h_req: float, side: int, overlap: float):
 
 
 def plan_level2(roi, photos_hw, K_full, w2c, depth1, K1, f2: float, side: int, cap: int, *, visibility_min=0.5,
-                max_upscale=2.0, min_roi_px=224, overlap=0.10, margin=0.10, token_budget=None, focal_override=None,
+                max_upscale=2.0, min_roi_px=224, overlap=0.10, margin=0.0, token_budget=None, focal_override=None,
                 max_points: int = 2000, seed: int = 0):
     """Level-2 views of one ROI. photos_hw / K_full: full-resolution sizes and intrinsics of every photo;
     w2c: level-1 cameras; depth1 / K1: level-1 depth and intrinsics in the processed frames.
     focal_override: optional per-photo focal (zoomnest_mixed: each view at its own resolution).
+    margin: extra margin on the ROI image size; 0 by default, because the ROI box already carries the frozen
+    10% margin (applying it twice made every lam = 1 view need two tiles; fixed 2026-11-30, ZOOMNEST.md §14).
     Returns (views, info) with info["candidates"] = per-photo diagnostics."""
     P = roi.points
     if len(P) > max_points:

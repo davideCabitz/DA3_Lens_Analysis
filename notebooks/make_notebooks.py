@@ -2041,35 +2041,51 @@ the two levels share. With no zoomed photo it returns the released output bit-id
 
 **"+zoom" protocol.** The paper's datasets and frames (ETH3D, DTU, HiRoom; <= 100 frames, seed 42) **plus** a few
 zoomed photos per scene: exact virtual telephotos taken from where a frame was (2× and 5×; HiRoom 2× only), fixed once
-per dataset in a plan file before any arm runs.
+per dataset in a plan file before any arm runs (protocol v2).
 
-| Part | What | Status |
+| Part | What | Time (2× T4) |
 |---|---|---|
-| 0 · checks | unit tests (CPU) + gate Z0 on the GPU (no zoomed photo ⇒ every arm bit-identical; with one: level-1 cameras identical across arms, level 2 runs) | this version |
-| 1 · data + plans | DA3-BENCH HiRoom / DTU / ETH3D (ETH3D's ~100 MB GT depth maps are read from the zip), `inspect` (dataset check), `protocol` (the frozen +zoom plans) | this version |
-| 2 · arms, 3 · gates, 4 · photo demo | Z1 headroom, Z2–Z5, Fountain_Zoom R1–R4 | next version |
+| 0 · checks | unit tests (CPU) + gate Z0 on the GPU | ~10 min |
+| 1 · data + plans | DA3-BENCH HiRoom / DTU / ETH3D (ETH3D's GT depth maps stay in the zip), `inspect`, frozen +zoom plans | ~40 min |
+| 2 · Z1 headroom | `released` + `zoomnest_gtcam` on ETH3D + HiRoom (DA3-Small). **Z1 FAIL = stop** (pre-registered) | ~1 h |
+| 3 · Z2–Z4 | every arm on ETH3D / HiRoom / DTU (DA3-Small); F1 / DTU CD for `released`, `zoomnest`, `released_1x` | ~3–4 h |
+| 4 · Z5 | DA3-Base: `released` + `zoomnest` | ~2 h |
+| 5 · results | `analyse`: gates, tables, `summary.md` | ~1 min |
 
-**Session 1** (this version): run everything, then download `zoomnest_results.zip` and send `zoomnest/parity_*.json`,
-`zoomnest/inspect.json` and the `[protocol]` lines of the log. The plans (`zoomnest/plan_*.json`) are the fixed input of
-every later session: attach this output and set `RESUME_FROM`.
-Settings: **GPU T4 ×2** (one works), **Internet on**, disk: ETH3D needs ~25 GB of `/tmp` (zip kept for the GT maps)."""),
+**Session 2:** attach the session-1 output, set `RESUME_FROM`, run all. The ETH3D plan is regenerated once as protocol
+v2 (ZOOMNEST.md §14; no arm has run on it), then never again. A stopped session resumes: finished arms
+(`views_*.json`) are skipped. Send `zoomnest/summary.md` and `zoomnest/gates.json`.
+Settings: **GPU T4 ×2** (one works), **Internet on**; ETH3D needs ~25 GB of `/tmp`."""),
     code(SETUP),
     code(OFFICIAL),
+    code(RECON_CHECK.replace("__PATH__", "/kaggle/working/open3d_check.json")),
+    code(SCORING_ENV.replace("__FULL_MODES__", "pose recon_unposed")),
     md("### Configuration"),
     code('''import torch, shutil, glob, json
-MODELS = ["da3-small"]                    # gates on DA3-Small first; "da3-base" for Z5
-DATASETS = ["hiroom", "dtu", "eth3d"]     # the +zoom datasets (paper Tab. 2 / 3); drop one if /tmp is short
-RUN = {"tests": True, "parity": True, "data": True, "inspect": True, "protocol": True}
-MAX_SCENES = 0                            # 0 = all scenes (plans must cover every scene)
+DATASETS = ["hiroom", "dtu", "eth3d"]     # the +zoom datasets (paper Tab. 2 / 3)
+RUN = {"tests": True, "parity": True, "data": True, "inspect": False, "protocol": True,
+       "z1": True, "z2": True, "z5": True, "analyse": True}
+MAX_SCENES = 0                            # 0 = all scenes (the gates need every scene)
 RESUME_FROM = ""                          # output root of an earlier session (Add Input > Your Work > "Copy path")
+KEEP_EXPORTS = False                      # harness exports are deleted once their ROI metrics are written
+RECON_ARMS = ["released", "zoomnest", "released_1x"]   # also scored by the harness reconstruction (Z2d: F1, DTU CD)
+Z2_ARMS = ["released", "zoomnest_gtcam", "zoomnest", "zoomnest_x2", "released_hi", "fuse_only", "zoomnest_view",
+           "zoomnest_mono", "zoomnest_mixed", "released_1x"]
+PROTOCOL_VERSION = 2
 
 OUT = "/kaggle/working/zoomnest"
 LOGS = f"{OUT}/logs"
+RESULTS = f"{OUT}/results"                # standard result records (commit these)
 WORK = "/tmp/zn_work"
 BENCH = "/tmp/da3bench"
 ZIPS = "/tmp/zips"
 CONFIG = "configs/zoomnest_analysis.yaml"
-for d in (OUT, LOGS, ZIPS):
+LIM = f"_limited{MAX_SCENES}" if MAX_SCENES else ""
+NGPU = max(1, torch.cuda.device_count())
+import psutil
+RAM_GB = psutil.virtual_memory().total / 2**30
+FUSION_WORKERS = max(1, min(4, os.cpu_count() or 1, int((RAM_GB - 4) // 10)))
+for d in (OUT, LOGS, RESULTS, ZIPS):
     os.makedirs(d, exist_ok=True)
 if RESUME_FROM:
     assert os.path.exists(RESUME_FROM), f"RESUME_FROM not found: {RESUME_FROM}"
@@ -2077,6 +2093,7 @@ if RESUME_FROM:
     !cp -rn {src}/* {OUT}/
 import hashlib
 print("config SHA-256:", hashlib.sha256(open(CONFIG, "rb").read()).hexdigest()[:12], "(frozen: e6506c9aacd6)")
+print("GPUs:", NGPU, "| scoring Python:", SCORER, "| modes of RECON_ARMS:", MODES, f"| FUSION_WORKERS = {FUSION_WORKERS}")
 
 def is_done(path):
     try:
@@ -2089,20 +2106,21 @@ def sh(cmd, log):
     with open(log, "w") as f:
         p = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT)
     print("\\n".join(open(log).read().splitlines()[-15:]))
-    assert p.returncode == 0, f"failed (exit {p.returncode}): see {log}"'''),
+    hint = " = killed by the system, almost always out of RAM: lower FUSION_WORKERS and resume" if p.returncode == -9 else ""
+    assert p.returncode == 0, f"failed (exit {p.returncode}{hint}): see {log}"'''),
     md("""### 0 · Checks: unit tests (CPU) and gate Z0 (GPU)
 `tests/test_zoomnest.py`: exact virtual views and tiles, depth read along shared-centre rays, ROI from the zoomed
 frustum, block Sim(3) recovery, per-view alignment, frame-depth replacement only inside the ROI, the +zoom renderer,
-and every arm bit-identical to the released adapter when no photo is zoomed (tiny random model). Then gate Z0 with the
-released weights on the GPU. The notebook stops if a check fails."""),
+the ROI metrics (fine structure, local Chamfer with ICP), the gate logic, and every arm bit-identical to the released
+adapter when no photo is zoomed (tiny random model). Then gate Z0 with the released weights on the GPU."""),
     code('''if RUN["tests"]:
     sh([sys.executable, "-m", "pytest", "-q", "tests/test_zoomnest.py", "tests/test_lens.py", "tests/test_foveated.py",
         "tests/test_compare.py"], f"{LOGS}/pytest.log")
 if RUN["parity"]:
     !python scripts/extract_frames.py /kaggle/working/Depth-Anything-3/assets/examples/robot_unitree.mp4 \\
         /kaggle/working/samples/robot_unitree --frames 8 --start 0.1 --end 0.6
-    for m in MODELS:
-        p = f"{OUT}/parity_{m}.json"
+    for m in ("da3-small", "da3-base"):
+        p = f"{OUT}/parity_{m}_v2.json"     # v2: after the level-2 margin fix (ZOOMNEST.md §14)
         if not is_done(p):
             sh(["python", "scripts/zoomnest_eval.py", "parity", "--weights", f"official:{m}",
                 "--images", "/kaggle/working/samples/robot_unitree", "--views", "8", "--out", p], f"{LOGS}/parity_{m}.log")
@@ -2114,11 +2132,10 @@ if RUN["parity"]:
             print(f"NOTE: a level-2 sanity check failed for {m} (not gate Z0): send {p}")'''),
     md("""### 1 · Data (HF `depth-anything/DA3-BENCH`), dataset check, frozen +zoom plans
 - HiRoom (0.7 GB) and DTU (8.9 GB) are extracted. ETH3D (15.1 GB): the zip stays in `/tmp/zips` and everything except
-  the full-resolution GT depth maps is extracted; the GT maps are read from the zip when needed.
-- `inspect` records what each dataset provides (fields, sizes, GT availability; DTU's GT point clouds are needed for
-  the local Chamfer metric).
-- `protocol` writes one plan per dataset from the frozen config: sampled frames, GT cameras, zoomed photos (source
-  frames, regions) and evaluation footprints. Never re-generated once an arm has run."""),
+  the full-resolution GT depth maps (38 GB unpacked) is extracted; the GT maps are read from the zip when needed.
+- `protocol` writes one plan per dataset from the frozen config: sampled frames, GT cameras, zoomed photos and
+  evaluation footprints (ETH3D / HiRoom: frames whose GT surface enters the region; DTU: the region's visible STL
+  points). A plan older than protocol v2 is regenerated only if no arm has run on it."""),
     code('''from huggingface_hub import hf_hub_download
 import zipfile
 ETH3D_ZIP = f"{ZIPS}/eth3d.zip"
@@ -2146,7 +2163,12 @@ if RUN["protocol"]:
     for d in DATASETS:
         p = f"{OUT}/plan_{d}.json"
         if is_done(p):
-            print("plan exists (never re-generated):", p); continue
+            v = json.load(open(p)).get("protocol_version", 1)
+            if v >= PROTOCOL_VERSION:
+                print("plan exists (never re-generated):", p); continue
+            ran = glob.glob(f"{OUT}/views_zn_*_{d}*.json")
+            assert not ran, f"{p} is protocol v{v} but arms already ran on it: it stays (ZOOMNEST.md §14)"
+            print(f"{p}: protocol v{v} -> regenerated as v{PROTOCOL_VERSION} (no arm has run on it)")
         sh(["python", "scripts/zoomnest_eval.py", "protocol", *HARNESS, "--dataset", d, "--config", CONFIG,
             "--max-scenes", str(MAX_SCENES), *(zip_arg if d == "eth3d" else []), "--out", p], f"{LOGS}/protocol_{d}.log")
 for d in DATASETS:
@@ -2155,8 +2177,91 @@ for d in DATASETS:
         pl = json.load(open(p))
         nz = sum(len(s["zooms"]) for s in pl["scenes"].values())
         ne = sum(len(s["eval"]) for s in pl["scenes"].values())
-        print(f"{d}: {len(pl['scenes'])} scenes, {nz} zoomed photos, {ne} evaluation regions, skipped: {pl['skipped']}")'''),
-    md("### Save: download `zoomnest_results.zip`"),
+        print(f"{d}: protocol v{pl.get('protocol_version', 1)}, {len(pl['scenes'])} scenes, {nz} zoomed photos, "
+              f"{ne} evaluation regions, skipped: {len(pl['skipped'])}")'''),
+    md("""### 2 · Z1 headroom: does the nested pass add fine structure when level 1's cameras are perfect?
+`released` and `zoomnest_gtcam` on ETH3D + HiRoom (DA3-Small): the ROI fine-structure error ratio must have a 95% CI
+upper bound <= 0.90. **FAIL stops #5** (pre-registered); INCONCLUSIVE continues without a headroom claim.
+Each arm: inference (one GPU per arm), harness scoring (`SCORER`), ROI metrics (`views`), exports deleted."""),
+    code('''from da3.enhancements.zoomnest import ZoomNestSpec
+
+def tag_for(m, d, arm):
+    return f"zn_{m}_{d}{LIM}__{arm}"
+
+def views_path(t):
+    return f"{OUT}/views_{t}.json"
+
+def arm_modes(arm):
+    return MODES.split() if arm in RECON_ARMS else ["pose"]
+
+def bench_cmd(py, m, d, arm, modes, extra):
+    enh, var = ("baseline", "head") if arm == "released_1x" else ("zoomnest", arm)
+    return [py, "scripts/eval_bench.py", "--official-src", OFFICIAL_SRC, "--bench-root", BENCH, "--work-root", WORK,
+            "--weights", f"official:{m}", "--datasets", d, "--modes", *modes, "--max-scenes", str(MAX_SCENES),
+            "--tag", tag_for(m, d, arm), "--enhancement", enh, "--variant", var,
+            "--baseline-tag", tag_for(m, d, "released"), "--results-root", RESULTS,
+            "--zoomnest", f"arm={arm},plan={OUT}/plan_{d}.json", *extra]
+
+def run_arms(m, d, arms):
+    """Inference of up to NGPU arms in parallel (one GPU each), then scoring, ROI metrics, cleanup."""
+    todo = [a for a in arms if not is_done(views_path(tag_for(m, d, a)))]
+    for a in arms:
+        if a not in todo:
+            print("already done:", tag_for(m, d, a))
+    for i in range(0, len(todo), NGPU):
+        procs = []
+        for g, arm in enumerate(todo[i:i + NGPU]):
+            t = tag_for(m, d, arm)
+            env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(g))
+            log = open(f"{LOGS}/{t}__infer.log", "w")
+            procs.append((arm, t, subprocess.Popen(bench_cmd("python", m, d, arm, arm_modes(arm), ["--infer-only", "--skip-existing"]),
+                                                   stdout=log, stderr=subprocess.STDOUT, env=env)))
+            print(f"[GPU {g}] inference: {t}")
+        for arm, t, p in procs:
+            rc = p.wait()
+            print("\\n".join(open(f"{LOGS}/{t}__infer.log").read().splitlines()[-3:]))
+            assert rc == 0, f"inference failed for {t}: see {LOGS}/{t}__infer.log"
+        for arm, t, _ in procs:
+            print("scoring + ROI metrics:", t)
+            sh(bench_cmd(SCORER, m, d, arm, arm_modes(arm), ["--eval-only", "--fusion-workers", str(FUSION_WORKERS)]),
+               f"{LOGS}/{t}__score.log")
+            sh(["python", "scripts/zoomnest_eval.py", "views", *HARNESS, "--tag", t, "--plan", f"{OUT}/plan_{d}.json",
+                "--weights", f"official:{m}", *(zip_arg if d == "eth3d" else []), "--out", views_path(t)],
+               f"{LOGS}/{t}__views.log")
+            if not KEEP_EXPORTS:
+                shutil.rmtree(f"{WORK}/workspace/evaluation/{t}", ignore_errors=True)
+
+def analyse():
+    sh(["python", "scripts/zoomnest_eval.py", "analyse", "--out-dir", OUT, "--results-root", RESULTS, "--config", CONFIG],
+       f"{LOGS}/analyse.log")
+    return json.load(open(f"{OUT}/gates.json"))
+
+if RUN["z1"]:
+    for d in [x for x in ("eth3d", "hiroom") if x in DATASETS]:
+        run_arms("da3-small", d, ["released", "zoomnest_gtcam"])
+    z1 = analyse().get("da3-small", {}).get("Z1")
+    print("Z1 (headroom):", z1)
+    assert z1 != "FAIL", "Z1 FAIL: the pre-registered stop rule ends #5 here (ZOOMNEST.md §7). Send zoomnest/summary.md."'''),
+    md("""### 3 · Z2–Z4 (DA3-Small): every arm on ETH3D, HiRoom and DTU
+Z2 (primary): `zoomnest` vs `released`: fine-structure error (ETH3D + HiRoom), DTU local Chamfer, ROI AbsRel, and the
+paper's F1 / DTU CD (non-inferiority). Z3 (`zoomnest_x2`) and Z4 (vs `released_hi`, same tokens, uniform) only in fixed
+sequence. The ablations (`fuse_only`, `zoomnest_view`, `zoomnest_mono`, `zoomnest_mixed`) and `released_1x` (the paper
+protocol) are descriptive."""),
+    code('''if RUN["z2"]:
+    for d in DATASETS:
+        run_arms("da3-small", d, Z2_ARMS)'''),
+    md("""### 4 · Z5 (DA3-Base): `released` and `zoomnest` on every dataset
+"More detail for every model" needs Z2 to pass for DA3-Small and DA3-Base (DA3-Large: descriptive, later)."""),
+    code('''if RUN["z5"]:
+    for d in DATASETS:
+        run_arms("da3-base", d, ["released", "zoomnest"])'''),
+    md("### 5 · Results: pre-registered gates, tables"),
+    code('''from IPython.display import Markdown, display
+if RUN["analyse"]:
+    print(json.dumps(analyse(), indent=1))
+if os.path.exists(f"{OUT}/summary.md"):
+    display(Markdown(open(f"{OUT}/summary.md").read()))'''),
+    md("### Save: download `zoomnest_results.zip` (copy `zoomnest/results/*` into `experiments/results/` and commit)"),
     code('''!cd /kaggle/working && rm -f zoomnest_results.zip && zip -qr zoomnest_results.zip zoomnest && ls -la zoomnest_results.zip'''),
 ]
 NOTEBOOKS["11_zoomnest"] = ZOOMNEST_NOTEBOOK

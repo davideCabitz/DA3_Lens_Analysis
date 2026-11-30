@@ -305,14 +305,14 @@ Tab. 2 / 3 Large numbers are already high).
 ## 13. Code map
 
 **Implementation status (2026-11-30):**
-- **Done, not run yet:**
-  - the package `src/da3/enhancements/zoomnest/` (spec, geometry, roi, views, nest, fusion, protocol, adapter);
-  - `tests/test_zoomnest.py`;
-  - `scripts/eval_bench.py --zoomnest`;
-  - `scripts/zoomnest_eval.py` `inspect` / `protocol` / `parity`;
-  - notebook `11_zoomnest` parts 0–1 (session 1: tests, gate Z0, data, dataset check, frozen +zoom plans).
-- **Next:** `views` (ROI metrics: fine-structure error in the evaluation footprints; DTU local Chamfer once `inspect`
-  shows the GT point clouds), `analyse` (Z1–Z5), notebook parts 2–4, `scripts/zoomnest_demo.py` (Fountain_Zoom, R1).
+- **Session 1 run** (tests, Z0 PASS, data, `inspect`, plans; §14).
+- **Done for session 2, not run yet:**
+  - the region metrics `zoomnest/metrics.py`: fine structure at GT resolution; DTU local Chamfer with a per-region
+    ICP;
+  - `zoomnest_eval.py views` / `analyse` (gates Z0–Z5, three-way decisions, scene bootstrap stratified by dataset);
+  - protocol v2;
+  - notebook `11_zoomnest` parts 2–5 (Z1 first, stop on FAIL; then Z2–Z4, then Z5).
+- **Next:** `scripts/zoomnest_demo.py` (Fountain_Zoom, R1–R4).
 
 **Operational details fixed in code** (no frozen constant changes; recorded here so the analysis cannot pick
 them after seeing results):
@@ -353,3 +353,36 @@ them after seeing results):
   `e6506c9aacd6ccabc819aa16396b1020e440f555a8283fe8e8ec739980da176d` (the file with LF line endings, as committed).
   The only change from the draft, made before freezing: the real-photo part (R1) uses the user's Fountain_Zoom set,
   with held-out 2× photos and their same-spot 0.5× partners, instead of a new 5× shoot (§8).
+- **2026-11-30, session 1 (notebook `11_zoomnest` parts 0–1, DA3-Small):**
+  - 98 unit tests passed.
+  - **Gate Z0 PASS:** all 10 arms are bit-identical to the released adapter with no zoomed photo. With one zoomed
+    photo, the level-1 cameras are identical in every arm and the exports are finite.
+  - `inspect` found:
+    - ETH3D: 6048 × 4032 photos. The laser GT depth covers about 10% of a photo (11% in the first one). The GT depth
+      maps unpack to 38 GB, so they are read from the zip.
+    - DTU: no per-image GT depth. The released harness evaluates against `Points/stl/stl{id:03}_total.ply`, above
+      the plane of `SampleSet/mvs_data/ObsMask/Plane{id}.mat`, in mm (official loader read on GitHub, pinned commit).
+    - HiRoom: 1024 × 1024 photos, dense GT depth.
+- **2026-11-30, fixes made after session 1 and before any gate run.** No ZoomNest result existed yet; no frozen
+  constant changed.
+  1. **Level-2 margin applied twice (bug).** The ROI box already carries the frozen 10% margin, and `plan_level2`
+     added it again to the ROI image size.
+     - Seen in session 1's parity sanity check (robot video): at λ = 1 every view needed 2 tiles. The token cap then
+       admitted only 2 source photos, and block nesting fell back to per-view nesting ("fewer than 3 source photos").
+     - Fixed: the margin is applied once, in the ROI box. The parity is re-run (`parity_*_v2.json`).
+  2. **Protocol v2 (ETH3D region selection).** The region selector taken over from #2 requires 60% valid GT in a
+     region, which is impossible with ETH3D's sparse laser GT: 32 of 44 zoomed photos got no region, and 4 scenes
+     got none at all.
+     - v2: 20% valid GT for ETH3D.
+     - A source frame without a region hands its slot to the next frame of a seeded fallback order.
+     - HiRoom and DTU plans are unchanged (no pick failed there). The ETH3D plan is regenerated once; no arm had run
+       on it.
+  3. **DTU evaluation regions.** A region is the STL surface visible inside the zoomed photo's region in its source
+     frame (z-buffer on 4 px bins, 1% depth tolerance). Its box spans the 1st–99th percentile with a 2% margin.
+     - Local Chamfer details: no DTU object masks (the box limits the region); predictions downsampled on a 0.2 mm
+       grid; per-region ICP with scale (box + 10% for correspondences); distances ≥ 20 mm excluded, as in the DTU
+       evaluation.
+  4. **Fine-structure evaluation.** At full GT resolution, capped at 4 MP per footprint by a regular stride: a 6048 ×
+     4032 ETH3D footprint is otherwise 24 MP, and the stride is still far finer than any prediction.
+  5. **`released_hi`.** Its metadata stores its own high-resolution pass, so its fused point cloud (DTU local Chamfer)
+     comes from what it actually predicted.

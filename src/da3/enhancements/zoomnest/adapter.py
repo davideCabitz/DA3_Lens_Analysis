@@ -152,7 +152,7 @@ class ZoomNestAPI(OursAsOfficialAPI):
                 override = np.clip(fn, f2 / spec.max_upscale, f2 * spec.max_upscale)
             views, pinfo = plan_level2(roi, hw_full, K_full, w2c1, depth1, K1, f2, side, spec.cap,
                                        visibility_min=spec.visibility_min, max_upscale=spec.max_upscale,
-                                       min_roi_px=spec.min_roi_px, overlap=spec.tile_overlap, margin=spec.roi_margin,
+                                       min_roi_px=spec.min_roi_px, overlap=spec.tile_overlap, margin=0.0,
                                        token_budget=t1, focal_override=override)
             rm = {"roi": ri, "zoomed": [int(z) for z in roi.zoomed], "zoom": roi.zoom, "f2": f2,
                   "n_views": len(views), "sources": sorted({int(v.src) for v in views}), "nest": "", "fallback": "",
@@ -217,6 +217,12 @@ class ZoomNestAPI(OursAsOfficialAPI):
                 passes += 1
                 pred = released_pred(o_hi, b_hi)
                 t1 = patch_tokens(o_hi["hw"])
+                # its fused reconstruction is the high-resolution pass of every photo
+                depth1 = [np.asarray(d, np.float32) for d in o_hi["depth"]]
+                conf1 = [np.asarray(c, np.float32) for c in o_hi["conf"]]
+                K1 = np.asarray(o_hi["K"], np.float64)
+                w2c1 = np.stack([to44(w) for w in o_hi["w2c"]])
+                meta["hw1"] = np.asarray([tuple(int(t) for t in h) for h in o_hi["hw"]], np.int32)
             tokens = t1
         else:
             depth_out = []

@@ -301,8 +301,19 @@ Plan, arms, gates, real-photo criteria: [ZOOMNEST.md](ZOOMNEST.md). The constant
      part 1.
    - **Keep:** the output (`zoomnest_results.zip`). The plans are the fixed input of every later session (attach it
      and set `RESUME_FROM`), and they are never re-generated.
-3. **Later sessions:** gates Z1–Z5 and the Fountain_Zoom photo demo. They arrive with the next version of the
-   notebook.
+3. **Session 2: gates.** Attach the session-1 output, set `RESUME_FROM`, run all with the defaults.
+   - **Runs:**
+     - Z0 again with the level-2 margin fix (`parity_da3-small_v2.json`, `parity_da3-base_v2.json`);
+     - the ETH3D plan regenerated once as protocol v2;
+     - part 2: Z1 on ETH3D + HiRoom. **Z1 FAIL stops the notebook**, as pre-registered;
+     - part 3: every DA3-Small arm on ETH3D / HiRoom / DTU;
+     - part 4: DA3-Base `released` + `zoomnest`;
+     - part 5: the gates.
+   - **Time:** about 6–8 h in total, so it may take two Kaggle sessions. A stopped session resumes: attach its output
+     and set `RESUME_FROM`; finished arms (`views_*.json`) are skipped.
+   - **Send:** `zoomnest/summary.md` and `zoomnest/gates.json`. Copy `zoomnest/results/*` into
+     `experiments/results/` and commit.
+4. **Later:** the Fountain_Zoom photo demo (R1–R4) arrives with the next version of the notebook.
 
 ## 4. Save the results (needed for 09)
 

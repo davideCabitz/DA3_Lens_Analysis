@@ -18,32 +18,52 @@ import numpy as np
 from .geometry import depth_along_rays, footprint, pixel_grid, unproject
 
 
+def depth_at_pixels(pts, z1, K1, w2c1, rois, l2, blend_band: float = 0.05) -> np.ndarray:
+    """The frame's ZoomNest depth at continuous pixels `pts` (P, 2) of its level-1 frame, given its level-1 depth
+    z1 (P,) there: inside an ROI, the frame's own level-2 views (read along its rays) replace it, blended over a
+    band at the ROI border. The single rule behind the export (`frame_depth`) and the evaluation at GT resolution."""
+    z1 = np.asarray(z1, np.float64)
+    out = z1.copy()
+    if not l2:
+        return out
+    ok1 = np.isfinite(z1) & (z1 > 0)
+    rays = np.c_[pts, np.ones(len(pts))] @ np.linalg.inv(np.asarray(K1, np.float64)).T
+    from .geometry import to44
+
+    T = to44(w2c1)
+    X = np.full((len(pts), 3), np.nan)
+    X[ok1] = (rays[ok1] * z1[ok1, None] - T[:3, 3]) @ T[:3, :3]
+    for ri in sorted({e[0] for e in l2}):
+        roi = rois[ri]
+        inside = np.zeros(len(pts), bool)
+        inside[ok1] = roi.contains(X[ok1])
+        if not inside.any():
+            continue
+        idx = np.flatnonzero(inside)
+        z2 = np.full(len(idx), np.nan)
+        for e in [e for e in l2 if e[0] == ri]:
+            dv = np.where(e[4], e[1], 0.0) if e[4] is not None else e[1]
+            z = depth_along_rays(dv, e[2], e[3], K1, w2c1, pts[idx])
+            fill = np.isnan(z2) & np.isfinite(z)
+            z2[fill] = z[fill]
+        ok = np.isfinite(z2)
+        if not ok.any():
+            continue
+        w = np.clip(roi.depth_inside(X[idx[ok]]) / max(blend_band, 1e-9), 0.0, 1.0)
+        out[idx[ok]] = w * z2[ok] + (1.0 - w) * out[idx[ok]]
+    return out
+
+
 def frame_depth(depth1, K1, w2c1, rois, l2, blend_band: float = 0.05) -> np.ndarray:
     """depth1 / K1 / w2c1: the frame's level-1 depth and camera (export grid). l2: list of (roi_index, depth, K,
     w2c, valid, ...) of the frame's own level-2 views (nested, level-1 world)."""
     d1 = np.asarray(depth1, np.float32)
     if not l2:
         return d1
+    pts, (r, c) = pixel_grid(d1.shape)
+    z = depth_at_pixels(pts, d1[r, c], K1, w2c1, rois, l2, blend_band)
     out = d1.astype(np.float64).copy()
-    X, (r, c) = unproject(d1, K1, w2c1)
-    pts = np.stack([c + 0.5, r + 0.5], 1)
-    for ri in sorted({e[0] for e in l2}):
-        roi = rois[ri]
-        inside = roi.contains(X)
-        if not inside.any():
-            continue
-        p_in, rr, cc = pts[inside], r[inside], c[inside]
-        z2 = np.full(len(p_in), np.nan)
-        for e in [e for e in l2 if e[0] == ri]:
-            dv = np.where(e[4], e[1], 0.0) if e[4] is not None else e[1]
-            z = depth_along_rays(dv, e[2], e[3], K1, w2c1, p_in)
-            fill = np.isnan(z2) & np.isfinite(z)
-            z2[fill] = z[fill]
-        ok = np.isfinite(z2)
-        if not ok.any():
-            continue
-        w = np.clip(roi.depth_inside(X[inside][ok]) / max(blend_band, 1e-9), 0.0, 1.0)
-        out[rr[ok], cc[ok]] = w * z2[ok] + (1.0 - w) * out[rr[ok], cc[ok]]
+    out[r, c] = z
     return out.astype(np.float32)
 
 

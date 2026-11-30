@@ -297,3 +297,81 @@ def test_uniform_res_matches_the_token_budget():
     r = uniform_res(504, 1000, 1000, 1008)
     assert r % 14 == 0 and 700 <= r <= 714
     assert uniform_res(504, 100, 10000, 1008) == 1008
+
+
+# ----------------------------------------------------------------------------- metrics and gates
+def test_depth_at_pixels_is_the_rule_behind_the_export():
+    from da3.enhancements.zoomnest.fusion import depth_at_pixels
+
+    depths, Ks, w2cs, hws = _plane_scene()
+    roi = roi_from_zoomed(3, depths, Ks, w2cs, [0, 1, 2], hws, stride=1, zoom=2.0)
+    zv = fixed_focal_view(Ks[1], (40.0, 30.0), 200.0, (56, 56))
+    w2c_v = zoom_w2c(w2cs[1], zv.R_v)
+    l2 = [(0, 1.1 * _plane_depth(zv.K, w2c_v, zv.hw), zv.K, w2c_v, None, 1)]
+    grid = frame_depth(depths[1], Ks[1], w2cs[1], [roi], l2)
+    pts, (r, c) = pixel_grid(depths[1].shape)
+    z = depth_at_pixels(pts, depths[1][r, c], Ks[1], w2cs[1], [roi], l2)
+    assert np.allclose(grid[r, c], z, rtol=1e-6)
+
+
+def test_detail_on_grid_is_scale_free_and_sees_blur():
+    import cv2
+
+    from da3.enhancements.zoomnest.metrics import detail_on_grid
+
+    yy, xx = np.mgrid[0:96, 0:96]
+    gt = 3.0 + 0.2 * np.sin(xx / 3.0) * np.cos(yy / 4.0)
+    mask = np.ones_like(gt, bool)
+    exact = detail_on_grid(2.0 * gt, gt, mask)
+    assert exact["abs_rel"] < 1e-12 and exact["grad"] < 1e-12
+    blurred = cv2.GaussianBlur(gt, (0, 0), 3.0)
+    assert detail_on_grid(blurred, gt, mask)["grad"] > 10 * exact["grad"] + 1e-4
+
+
+def test_predicted_depth_at_maps_full_resolution_onto_the_export_grid():
+    from da3.enhancements.zoomnest.metrics import predicted_depth_at
+
+    exp = np.tile(np.arange(1, 51, dtype=np.float64), (40, 1))          # depth = column index + 1 on a 40 x 50 grid
+    pts_full = np.array([[100.0, 80.0], [250.0, 10.0]])                 # full resolution 400 x 500 (10x)
+    z = predicted_depth_at(pts_full, 0, (400, 500), exp)
+    assert np.allclose(z, [10.5, 25.5])
+
+
+def test_local_chamfer_is_small_after_icp_and_large_for_a_wrong_shape():
+    from da3.enhancements.zoomnest.metrics import local_chamfer
+
+    rng = np.random.default_rng(0)
+    xy = rng.uniform(0, 40, (20000, 2))
+    gt = np.c_[xy, 600 + 2.0 * np.sin(xy[:, 0] / 4.0)]                  # a bumpy surface 600 mm away
+    R, t, s = _rot("y", 0.2), np.array([0.3, -0.2, 0.4]), 1.002      # a few mm off at 600 mm: inside ICP's basin
+    pred = (gt - t) @ R / s + rng.normal(0, 0.05, gt.shape)             # slightly misplaced copy, 0.05 mm noise
+    lo, hi = np.array([5.0, 5.0, 590.0]), np.array([35.0, 35.0, 610.0])
+    good = local_chamfer(pred, gt, lo, hi)
+    flat = np.c_[xy, np.full(len(xy), 600.0)]
+    bad = local_chamfer(flat, gt, lo, hi)
+    assert good["local_cd"] < 0.3 and bad["local_cd"] > 3 * good["local_cd"]
+
+
+def test_analysis_decisions_are_three_way():
+    import importlib.util
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("zoomnest_eval", repo / "scripts" / "zoomnest_eval.py")
+    ze = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ze)
+    assert ze.decide(-0.3, -0.1, "below", 0.0) == "PASS"
+    assert ze.decide(0.1, 0.3, "below", 0.0) == "FAIL"
+    assert ze.decide(-0.1, 0.1, "below", 0.0) == "INCONCLUSIVE"
+    assert ze.decide(0.7, 0.85, "ratio_at_most", 0.90) == "PASS"
+    assert ze.decide(0.95, 1.1, "ratio_at_most", 0.90) == "FAIL"
+    assert ze.decide(-0.5, 0.4, "at_least", -1.0) == "PASS"
+    assert ze.decide(float("nan"), 1.0, "below", 0.0) == "n.a."
+    cfg, sha = ze.load_config(repo / "configs" / "zoomnest_analysis.yaml")
+    assert cfg["status"] == "frozen" and cfg["gates"]["Z1"]["threshold"] == 0.90
+    # stratified bootstrap: a constant 20% improvement in every scene gives ratio 0.8 with a zero-width CI
+    keys = [("eth3d", f"s{i}") for i in range(5)] + [("hiroom", f"h{i}") for i in range(8)]
+    ref = {k: 1.0 + 0.1 * i for i, k in enumerate(keys)}
+    test = {k: 0.8 * v for k, v in ref.items()}
+    est, lo, hi, n = ze._boot(test, ref, keys, lambda a, b: float(a.sum() / b.sum()), 200, 0, 0.95)
+    assert n == 13 and np.isclose(est, 0.8) and np.isclose(lo, 0.8) and np.isclose(hi, 0.8)

@@ -18,17 +18,41 @@ Novelty update: the zoom = "moving closer" effect was published for *monocular* 
 - P1 with EXIF focal lengths improves the reconstruction against COLMAP: AUC@30 44.3 → 55.3, camera-centre error
   −37%.
 - The gain comes from the **0.5× ultrawide** photos (camera error −64%) and the 1× photos (−37%).
-- On the **2×** photos P1 is worse (+25%). The released DA3 already reads real 2× zoom fairly well: it sees about
-  1.74× of it, against 1.08× of the synthetic zoom. D1 corrected a scale of only about 1.1 there, not about 1.9.
+- On the **2×** photos P1 is worse (+25%; but see the COLMAP correction below). The released DA3 does not read real
+  2× zoom as "moving closer": D1 corrected a scale of only about 1.1 there, not about 1.9. (The figure "sees about
+  1.74×" written here first relied on COLMAP's 2× focal length, which is wrong; corrected in §10 and §12.)
 - So the synthetic-zoom benchmark probably overstates the telephoto problem (caveat: the benchmark used DA3-Small, the
   demo DA3-Base).
 - Next: an exploratory "upward-only" P1 (`lens_up`: enlarge wide photos, never shrink zoomed ones). It was designed
   on this photo set, so it is to be confirmed on a fresh set with criteria fixed in §10.
 
 **Same photos with DA3-Small, Base and Large (2026-11-29, `--conf-percentile 50`; §12 "Photo demo, three models"):**
-- The mixed-lens problem is **much smaller on real lenses** and shrinks with model size. The released camera head
-  sees a real 2× as 1.53× (Small), 1.72× (Base) and 1.92× (Large); a synthetic 2× as 1.08× (Small). Large reads all
-  three iPhone lenses almost exactly.
+- The mixed-lens problem is **much smaller on real lenses**. The figures first written here ("a real 2× seen as 1.53×
+  / 1.72× / 1.92×") relied on COLMAP's 2× focal length, which is about 30% too long. The corrected figures are in the
+  next paragraph.
+
+**EXIF focal lengths and the end of the real-photo test (2026-11-30; §12 "EXIF focal lengths"; criteria K1–K3 of
+§10):**
+- **COLMAP is wrong on the 2× photos.**
+  - It makes their focal length about 30% too long. Direct feature matching between photos taken from the same spot
+    confirms the EXIF zoom: 5 of 6 pairs measure 3.39–3.61×, against 3.43× from EXIF.
+  - So the 48 mm columns of every COLMAP comparison are biased; the 0.5× and 1× columns are fine.
+- **Corrected reading:** no model under-reads real 2× zoom. The released camera head sees it as about 2.1× (Small),
+  2.4× (Base) and 2.5× (Large), against 1.08× for synthetic zoom (Small).
+  - On real photos the lens problem is on the **ultrawide** side: Small and Base see 0.58× as 0.74× / 0.67×; Large
+    sees it correctly.
+- **K1 PASS for all three models:** with EXIF focal lengths (`lens_k`), the 0.5× and 2× photos agree better with the
+  rest than with the head's focal lengths (`lens`).
+- **K2 FAIL for Small and Large:** `lens_k` / `detail_k` is still less consistent than `released` overall
+  (Small 4.78 vs 4.51, Large 2.74 vs 2.50).
+  - Base's apparent pass (4.89 vs 5.51) is an artifact. In all of Base's P1 arms one photo (IMG_4871) is misplaced so
+    far that the metric skips it.
+  - Blender shows the resulting duplicated basin, and no visible improvement over `released`.
+- **Decision, as fixed before the run:** enhancement #4 is closed on real photos. P1 does not give a better real-photo
+  reconstruction with any model.
+  - It remains a measured fix for the synthetic mixed-lens failure on the benchmark (+15 to +19 AUC@30 with the true
+    zoom).
+  - On real photos it improves most of DA3-Base's camera positions (AUC@30 +11) but derails one photo.
 - **P1's effect on real photos depends on the model:**
   - Base: clearly better (AUC@30 +11.0, camera error −37%);
   - Large: pose AUC up, but its 0.5× / 2× cameras and depth slightly worse, all errors tiny;
@@ -265,12 +289,18 @@ Each is an `infer.py`-style folder (depth / ray maps, cameras, PLY, GLB, transfo
 
 - **Synthetic zoom on the benchmark.** A crop of a 640 × 480 frame resized up is blurrier than a real telephoto photo.
   §5 argued this should not matter for the scale. **The photo demo suggests it does** (§12 "Photo demo"):
-  - on real 2× iPhone photos, which are sharp crops of the 48 MP sensor, the released DA3 sees about 1.74× of the
-    zoom (synthetic zoom: 1.08×);
-  - the depth scale it gets wrong is about 1.1, not about 1.9.
+  - on real 2× iPhone photos, which are sharp crops of the 48 MP sensor, the released DA3 does not under-read the zoom
+    at all: about 2.1–2.5× for a true 2× (corrected 2026-11-30; first written as 1.74×). Synthetic zoom: 1.08×;
+  - the depth scale it gets wrong is about 1.1, not about 1.9;
+  - the same holds for DA3-Small, the benchmark's model (2.1×), so the confound with model size is resolved.
 
-  The benchmark's telephoto numbers are therefore likely an upper bound for real lenses. One scene; DA3-Base on
-  the photos vs DA3-Small on the benchmark (a confound until the demo also runs DA3-Small).
+  The benchmark's telephoto numbers are therefore an upper bound for real lenses (one scene).
+- **COLMAP is a biased reference for telephoto photos.**
+  - On the fountain it made the 2× focal length about 30% too long; direct feature matching between photos taken from
+    the same spot confirms EXIF instead.
+  - The 48 mm focal-ratio and camera-centre columns against COLMAP are therefore biased. Arms that share COLMAP's long
+    2× focal look better there than they are. The 0.5× and 1× columns are unaffected.
+  - The GT-free reprojection disagreement does not depend on COLMAP.
 - **Canonicalisation throws pixels away** on zoomed views (they shrink to the common angular resolution). Their extra
   detail is not used for geometry; recovering it (a per-view full-resolution pass aligned to the canonical depth) is
   monocular tiling, which is prior art, and is not part of the claim.
@@ -369,6 +399,28 @@ before the affected results are read. `configs/lens_analysis.yaml` is unchanged.
       on real photos;
     - if K1–K3 hold, the EXIF focal lengths become part of P1, to be confirmed on a fresh photo set.
   - `lens_up` now runs only with `--lens-up`.
+  - **Outcome (2026-11-30, three models):** K1 PASS for all three. K2 FAIL for Small and Large. Base's pass is an
+    artifact: one misplaced photo, IMG_4871, is skipped by the metric, and Blender shows a duplicated basin. So K2
+    effectively fails for all three. → #4 is closed on real photos, as decided above.
+  - **Metric fix:** `lens_demo.py` now reports photos without overlap; arms are comparable only when that count is
+    equal.
+- **2026-11-30, correction: COLMAP's focal length for the 2× photos is about 30% too long.**
+  - **Found by:** `lens_k` sets the 2× focal length to exactly 2× the 1× one (EXIF). Against COLMAP that came out
+    at 0.75–0.83 of the 1× ratio, i.e. COLMAP's 2× / 1× focal ratio is about 2.7.
+  - **Check:** SIFT + homography between the consecutive 2× and 0.5× photos, taken from the same spot. 5 of 6 pairs
+    measure 3.39–3.61× (EXIF: 48 / 14 = 3.43×); the sixth has few matches. So EXIF is right and COLMAP overestimates
+    the 2× focal length: with few narrow-angle views, focal length and camera distance trade off.
+  - **What changes:**
+    - the 48 mm focal-ratio and camera-centre columns against COLMAP are biased (§9);
+    - the "perceived 2×" figures written on 2026-11-29 (1.74×; 1.53× / 1.72× / 1.92×) are corrected to about 2.1× /
+      2.4× / 2.5× (Small / Base / Large).
+  - **What does not change:**
+    - the 0.5× and 1× results;
+    - the reprojection metric (GT-free);
+    - the conclusion that real 2× zoom is not under-read (now stronger);
+    - every benchmark result.
+  - **The photo files:** 1× = 24 MP (4284 × 5712), 2× and 0.5× = 12 MP (3024 × 4032). Our plan uses focal length
+    relative to image size (f / longest side), so the different pixel counts do not matter.
 
 ## 11. Code map
 
@@ -513,10 +565,14 @@ identical to `released` here: same orientation and size for every photo.
    - The 1× cameras improve too (0.172 → 0.109).
 2. **On real 2× photos P1 does harm** (error 0.295 → 0.369, reprojection 7.4% → 9.4%).
    - Shrunk to 252 px (about 230 tokens), they lose their detail.
-   - The camera head then gives them a normal field of view (focal ratio 0.55, about half the true focal length).
+   - The camera head then gives them a normal field of view (focal ratio 0.55 against COLMAP; against the true
+     focal length about 0.7, because COLMAP's 2× focal is itself about 30% too long, §10).
 3. **The released DA3 already reads real 2× zoom fairly well.**
    - Its focal ratio for the 2× photos is 0.94, against 1.08 for the 1× ones. It sees about 1.74× of the 2× zoom;
      on the synthetic benchmark zoom it saw 1.08×.
+   - *Correction 2026-11-30:* the 2× focal ratios are against COLMAP, which makes the 2× focal length about 30% too
+     long. Against the measured zoom, Base sees about 2.4×, not 1.74×. The conclusion "not under-read" holds, even
+     more strongly (§12 "EXIF focal lengths").
    - D1 had to correct a depth scale of only about 1.1 (benchmark: zoom^0.92 ≈ 1.9).
    - Likely reason: the synthetic zoom (crop + upsampling) is blurry, while the iPhone 2× is a sharp sensor crop.
    - Confound: DA3-Base here, DA3-Small on the benchmark. The next demo run includes DA3-Small.
@@ -569,8 +625,9 @@ DA3-Base reproduced the earlier run (same numbers to ±0.2), so the pipeline is 
 very sensitive: Large's AUC@3 jumps from 0.6 to 39.4 while its median camera error only goes from 0.016 to 0.012)
 1. **Real lenses are far easier for DA3 than synthetic zoom, and larger models read them better.**
    - Zoom the released camera head perceives (its focal ratio relative to the 1× photos):
-     - real 2×: Small 1.53×, Base 1.72×, Large 1.92×;
-     - real 0.58×: Small 0.74×, Base 0.67×, Large 0.58×;
+     - real 2×: Small 1.53×, Base 1.72×, Large 1.92×. *Corrected 2026-11-30, COLMAP's 2× focal being about 30% too
+       long: about 2.1×, 2.4× and 2.5×;*
+     - real 0.58×: Small 0.74×, Base 0.67×, Large 0.58× (unaffected);
      - synthetic 2× on the benchmark: Small **1.08×**.
    - Same model (Small), real vs synthetic: the confound of the first demo run is resolved. The blurry crop-and-upsample
      zoom of the benchmark overstates the problem.
@@ -589,14 +646,83 @@ very sensitive: Large's AUC@3 jumps from 0.6 to 39.4 while its median camera err
    - **Visual check, DA3-Large in Blender (user, 2026-11-29): `released` is clearly better than `detail`.** `detail`
      shows a doubled, ghosted statue top and shards around the basin.
    - Likely cause: the lens / detail arms unproject with the camera head's focal lengths. At equal angular resolution
-     every photo looks like a normal-FOV photo, so the head gives the 2× photos half their focal length (ratio 0.52)
-     and the 0.5× photos 25% too much (1.25). The six 2× close-ups of the statue are then spread over twice their
+     every photo looks like a normal-FOV photo, so the head gives the 2× photos about 30% too short a focal length
+     (0.52 against COLMAP, about 0.7 against the true value, §10)
+     and the 0.5× photos 25% too much (1.25). The six 2× close-ups of the statue are then spread over about 1.4× their
      true angle.
    - Released Large has the right focal length for every lens (1.01–1.05). Its GT-free reprojection disagreement
      agrees with the eye: 2.50% vs 2.83% (`lens`) and 3.10% (`detail`); 0.5×: 4.95% vs 8.40%, 2×: 3.29% vs 6.80%.
      The camera-centre error, which does not see focal lengths, had favoured `lens`.
 5. **Sky:** with the 50th-percentile filter, 0% of the 0.5× sky remains for every model and arm (2×: 7–14%, 1×: 3–6%),
    and 48–85% of the scene stays.
+
+### EXIF focal lengths (`lens_k` / `detail_k`) and the end of the real-photo test (2026-11-30, three models)
+
+Same 46 fountain photos, `--conf-percentile 50`, 78 unit tests passed, COLMAP 46 / 46. `lens_k` / `detail_k` have the
+depth and camera poses of `lens` / `detail`; only the focal lengths follow EXIF. One scale s comes from DA3's own 1×
+focal: Small 1.112, Base 1.046, Large 0.999.
+
+**Reprojection disagreement** (GT-free, median %; all / 14 / 24 / 48 mm):
+
+| Model | released | lens (head focal) | lens_k (EXIF focal) | detail | detail_k |
+|---|---|---|---|---|---|
+| Small | **4.51** / 8.21 / **4.13** / **6.75** | 5.26 / 9.67 / 4.87 / 7.76 | 4.78 / **7.09** / 4.86 / 7.09 | 5.54 | 5.02 |
+| Base | 5.51 / 9.24 / 5.66 / **7.39** | 5.16 / 9.22 / 5.18 / 9.44 | **4.89** / **7.26** / **5.17** / 9.15 | 5.26 | 4.97 |
+| Large | **2.50** / **4.95** / 2.78 / **3.29** | 2.83 / 8.40 / 2.31 / 6.80 | 2.74 / 6.03 / **2.35** / 5.44 | 3.10 | 2.97 |
+
+**Focal ratio against COLMAP, 14 / 24 / 48 mm** (the 48 mm reference is about 30% too long, §10):
+- `lens_k`: Small 1.10 / 1.11 / 0.82, Base 1.03 / 1.05 / 0.75, Large 1.02 / 0.99 / 0.75;
+- `lens`: Small 1.44 / 1.11 / 0.57, Base 1.22 / 1.06 / 0.55, Large 1.25 / 1.00 / 0.52.
+
+**Criteria (fixed in §10 before the run):**
+
+| | Small | Base | Large |
+|---|---|---|---|
+| K1: `lens_k` < `lens` on the 0.5× and 2× photos | **PASS** (7.09 < 9.67; 7.09 < 7.76) | **PASS** (7.26 < 9.22; 9.15 < 9.44) | **PASS** (6.03 < 8.40; 5.44 < 6.80) |
+| K2: best of `lens_k` / `detail_k` ≤ `released` overall | **FAIL** (4.78 > 4.51) | **PASS*** (4.89 ≤ 5.51) | **FAIL** (2.74 > 2.50) |
+| K3: no ghosted statue top (Blender, Large) | – | – | visual check by the user |
+
+\* **Not a real pass**, found in the Blender check (user, 2026-11-30):
+- Base's `lens_k` is not better than `released`: it shows a duplicated basin.
+- Cause: in every P1 arm of Base, photo IMG_4871 (1×) is placed so far off that its 3D overlaps no other photo.
+  The reprojection metric only scores overlapping pixels, so it silently left that photo out. The 4.89 is the median
+  of the other 45.
+- `released` has no such photo. Counted as the failure it is, K2 fails for all three models.
+- `lens_demo.py` now reports "photos without overlap" next to the median.
+
+**What it means**
+1. **The focal fix is right** (K1 on every model). With EXIF focal lengths, the 0.5× and 2× photos fit the rest of the
+   reconstruction better. The head's own focal lengths were one cause of P1's real-photo problems.
+2. **It is not enough** (K2). With the right focal lengths, P1 still produces a less self-consistent reconstruction
+   than the released DA3 for Small and Large.
+   - Small: its 1× and 2× photos fit worse.
+   - Large: its 0.5× and 2× photos fit worse (its 1× photos fit better).
+   - Base looked better in the median (4.89 vs 5.51), but its P1 arms lose one photo completely (IMG_4871, a ghost
+     copy). The median leaves it out (footnote above).
+   - In Blender, no model shows a visibly better reconstruction with P1.
+   - P1's mixed-resolution pass can derail single photos: IMG_4871 here, and DA3-Small's whole arc with `lens_up`.
+     This is a failure mode of the method on real photos, not only a missing gain.
+3. **As decided before the run, enhancement #4 is closed on real photos:** P1 is not a general improvement there.
+4. **D1 again adds nothing:** `detail_k` is less consistent than `lens_k` for every model (+0.08 to +0.24 points).
+5. **Real lenses vs synthetic zoom, corrected** (§10):
+   - the released camera head reads a true 2× as about 2.1× (Small), 2.4× (Base) and 2.5× (Large), so it never
+     under-reads it; against 1.08× for the synthetic 2×;
+   - the remaining real-lens error is the ultrawide under-read by Small and Base (0.74× / 0.67× for 0.58×). That is
+     where P1 helped Base.
+
+**Final reading of enhancement #4**
+- On the benchmark's synthetic mixed-lens protocol, DA3 fails in a large, reproducible way. P1 fixes most of it when
+  the zoom is known: +15 to +19 AUC@30, depth error halved, confirmed on 4 protocols. It is training-free and
+  bit-identical when there is no zoom.
+- On real iPhone lenses the failure barely exists for zoom. A weaker ultrawide error remains for the smaller models.
+  P1 gives no visibly better reconstruction with any model, even with the correct focal lengths.
+  - With Base it improves most camera positions but derails one photo into a ghost copy.
+  - Its mixed-resolution pass can destabilise the multi-view solution.
+- Reusable findings:
+  - the multi-view zoom failure and its mechanism (patch footprint);
+  - synthetic crop-and-upsample zoom strongly overstates it;
+  - P1's equal angular resolution misleads the camera head's focal length;
+  - COLMAP is a biased reference for telephoto photos.
 
 ## 13. Next step (under discussion, 2026-11-27): zoomed photos as *detail*, not noise
 
@@ -683,6 +809,8 @@ Proposed order, revised after v2 (each step gated cheaply):
      - shoot a fresh photo set (a building, at least 3 photos each at 0.5× and 2×) for the U1–U3 confirmation (§10);
      - `--focal-source da3` on real photos: the camera head reads real lenses better than synthetic zoom
        (2× focal ratio 0.94, 0.5× 1.26), so P1 without EXIF may work there.
+   - **Closed 2026-11-30:** `lens_k` (EXIF focal lengths) passes K1 but fails K2 for Small and Large. P1 is not a
+     general real-photo improvement (§10, §12 "EXIF focal lengths"); no further photo arms.
 4. D2-PnPf (L4 criterion), only if unlabeled zoom is still wanted.
 - Not recommended:
   - a "padded at ≤ 2×, unpadded above" rule: tuned on these results, so it would need new data to be claimed;

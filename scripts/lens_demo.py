@@ -265,13 +265,19 @@ def compare(arms: dict, names, groups, colmap: dict | None, orig_hws, res_by_arm
     md = [f"# Lens demo: {len(names)} photos · {args.weights}\n",
           f"Lenses (EXIF 35-mm equivalent): " + ", ".join(f"{g} × {groups.count(g)}" for g in sorted(set(groups))) +
           f"; dominant: {dominant}.\n",
-          "| Arm | reprojection disagreement (median %, lower = more consistent) | within 2% | "
-          + " | ".join(f"{g} views (%)" for g in sorted(set(groups))) + " |",
-          "|---|---|---|" + "---|" * len(set(groups))]
+          "| Arm | reprojection disagreement (median %, lower = more consistent) | within 2% | photos without overlap "
+          "(not scored: misplaced) | " + " | ".join(f"{g} views (%)" for g in sorted(set(groups))) + " |",
+          "|---|---|---|---|" + "---|" * len(set(groups))]
     for arm in arms:
         r = report["arms"][arm]
+        pv = np.asarray(r["per_view_pct"], np.float64)
+        lost = [Path(names[i]).stem for i in np.flatnonzero(~np.isfinite(pv))]
+        r["photos_without_overlap"] = lost
         md.append(f"| {arm} | {r['reprojection']['median_pct']:.2f} | {100 * r['reprojection']['within_2pct']:.1f} | "
+                  f"{len(lost)}{' (' + ', '.join(lost[:4]) + ')' if lost else ''} | "
                   + " | ".join(f"{r['reprojection_per_lens_pct'][g]:.2f}" for g in sorted(set(groups))) + " |")
+    md.append("\nA photo without overlap shares no surface with any other photo: it is misplaced (a ghost copy in Blender), "
+              "and the median above silently leaves it out. Compare arms only when this column is equal.")
     if report["colmap"] and any("vs_colmap" in r for r in report["arms"].values()):
         md.append(f"\nVs COLMAP (pseudo ground truth; {report['colmap']['registered']} / {report['colmap']['total']} "
                   "photos registered):\n")

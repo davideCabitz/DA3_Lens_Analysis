@@ -121,8 +121,11 @@ Top 3 from the multi-agent study (docs/da3_enhancement_report.md §4–5). Run t
         photo, DTU GT = STL + Plane (no per-image depth); HiRoom / DTU plans OK, ETH3D plan 12 / 44 zoomed photos
   - [x] fixes before any gate run (ZOOMNEST.md §14): level-2 margin applied twice; protocol v2 (ETH3D min_valid 0.2 +
         fallback source frames); DTU regions from visible STL points; `views` / `analyse`; notebook parts 2-5
-  - [!] `11_zoomnest` session 2 (RESUME_FROM = session-1 output): Z0 v2, Z1 (stop on FAIL), Z2-Z4 (Small), Z5 (Base)
-        -> send summary.md, gates.json; commit zoomnest/results/*
+  - [x] session 2, first attempt (2026-11-30): 103 tests, Z0 v2 PASS (Small + Base), v2 plans (ETH3D 43 / 44); stopped
+        in `zoomnest_gtcam` on ETH3D (level-2 tile outside its photo -> empty render). Fixed (ZOOMNEST.md §14 fix 6) +
+        regression test + smoke run (part 1b)
+  - [!] `11_zoomnest` session 2 again (RESUME_FROM = the first attempt's output: v2 plans + parity v2): smoke, Z1 (stop
+        on FAIL), Z2-Z4 (Small), Z5 (Base) -> send summary.md, gates.json; commit zoomnest/results/*
   - [ ] `scripts/zoomnest_demo.py` (Fountain_Zoom, R1 held-out 2x photos, R2 blind A/B, R3, R4)
   - [ ] Z1 headroom (Small, ETH3D + HiRoom) -> go / no-go; Z2-Z4 (Small); Z5 (Base); `released_1x` vs paper Tab. 2 / 3
   - [ ] photo demo on Fountain_Zoom (held-out IMG_4877 / IMG_4883 + partners 4878 / 4884): R1-R4; Blender blind A/B

@@ -143,6 +143,28 @@ def test_tile_offsets_cover_the_roi():
     assert len(xs) == 3 and xs[0] - 252 <= -500 and xs[-1] + 252 >= 500
 
 
+def test_level2_tiles_stay_inside_the_source_photo():
+    """Regression (session 2, ETH3D, 2026-11-30): ROI points outside a source photo set the view centre and the
+    tile extent, so tiles missed the photo entirely and render_zoom divided by zero on the empty patch."""
+    from da3.enhancements.zoomnest import plan_level2, render_level2, source_valid
+
+    hw = (60, 80)
+    K, T = _K(100.0, *hw), np.eye(4)
+    depth = _plane_depth(K, T, hw)                     # plane z = 5: the photo sees x in [-2, 2], y in [-1.5, 1.5]
+    rng = np.random.default_rng(0)
+    n_in, n_out = 600, 400                             # 60% of the ROI inside the photo, 40% far to the right
+    x = np.r_[rng.uniform(-1.5, 1.9, n_in), rng.uniform(8.0, 12.0, n_out)]
+    P = np.c_[x, rng.uniform(-1.0, 1.0, n_in + n_out), np.full(n_in + n_out, 5.0)]
+    roi = ROI(R=np.eye(3), t=np.zeros(3), lo=P.min(0), hi=P.max(0), points=P, zoomed=[9], zoom=2.0)
+    views, info = plan_level2(roi, [hw], K[None], T[None], [depth], K[None], 50.0, 28, 16, min_roi_px=10)
+    cand = info["candidates"][0]
+    assert cand["eligible"] and len(views) >= 1 and all(c > 0.25 for c in cand["coverage"])
+    for v in views:
+        assert source_valid(v, K, hw).mean() > 0.25
+    imgs = render_level2(views, [np.zeros((*hw, 3), np.uint8)], K[None])    # rendered at 0.5x: the crashing path
+    assert imgs.shape == (len(views), 28, 28, 3)
+
+
 # ----------------------------------------------------------------------------- nesting
 def _view(src, R_v=None, f=50.0, side=28):
     from da3.enhancements.foveated.zoom import ZoomView

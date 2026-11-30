@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from da3.enhancements.foveated.zoom import ZoomView, render_zoom
+from da3.enhancements.foveated.zoom import ZoomView, render_zoom, zoom_to_source
 
 from .geometry import fixed_focal_view, inside, lookat_rotation, project, rotated_view, to44
 
@@ -82,10 +82,14 @@ def plan_level2(roi, photos_hw, K_full, w2c, depth1, K1, f2: float, side: int, c
         if up > max_upscale:
             rec["reason"] = "too few pixels"
             continue
+        # only the part of the ROI inside this photo sets the view centre and the tiles: ROI points outside
+        # the photo made tiles that miss it entirely (empty render; fixed 2026-11-30, ZOOMNEST.md §14)
+        hw_i = (int(photos_hw[i][0]), int(photos_hw[i][1]))
         uv, z = project(P, K_full[i], w2c[i])
         ok = (z > 0) & np.isfinite(uv).all(1)
+        ok &= inside(np.where(np.isfinite(uv), uv, -1.0), hw_i)
         if ok.sum() < 10:
-            rec["reason"] = "behind"
+            rec["reason"] = "not in the photo"
             continue
         c_xy = np.median(uv[ok], axis=0)
         zv0 = fixed_focal_view(K_full[i], c_xy, f_i, (side, side))
@@ -105,6 +109,12 @@ def plan_level2(roi, photos_hw, K_full, w2c, depth1, K1, f2: float, side: int, c
             continue
         offs = tile_offsets(w_req, h_req, side, overlap)
         tiles = [zv0] if len(offs) == 1 else [rotated_view(zv0, o, (side, side)) for o in offs]
+        cover = [coverage(t, K_full[i], hw_i) for t in tiles]
+        tiles = [t for t, c in zip(tiles, cover) if c > 0.0]      # a tile with no pixel of the photo has no content
+        rec["coverage"] = cover
+        if not tiles:
+            rec["reason"] = "no tile in the photo"
+            continue
         density = fn / float(np.median(Xc[:, 2][Xc[:, 2] > 0])) if (Xc[:, 2] > 0).any() else 0.0
         rec.update(eligible=True, tiles=len(tiles), density=density)
         cands.append((0 if i in zoomed else 1, -density, i, tiles, fn, up, density))
@@ -124,15 +134,22 @@ def render_level2(views, originals, K_full) -> np.ndarray:
     return np.stack([render_zoom(np.asarray(originals[v.src]), K_full[v.src], v.zv) for v in views])
 
 
+def _in_photo(zv: ZoomView, K_full_src, hw_full_src) -> np.ndarray:
+    q = zoom_to_source(zv, K_full_src)
+    H, W = int(hw_full_src[0]), int(hw_full_src[1])
+    ok = (q[:, 0] >= 0) & (q[:, 0] < W) & (q[:, 1] >= 0) & (q[:, 1] < H)
+    return ok.reshape(zv.hw)
+
+
+def coverage(zv: ZoomView, K_full_src, hw_full_src) -> float:
+    """Fraction of a virtual view's pixels whose source ray hits the source photo."""
+    return float(_in_photo(zv, K_full_src, hw_full_src).mean())
+
+
 def source_valid(view: L2View, K_full_src, hw_full_src) -> np.ndarray:
     """(side, side) bool: level-2 pixels whose source ray hits the source photo (render_zoom replicates the
     border elsewhere, so those pixels carry no real image content and are never used)."""
-    from da3.enhancements.foveated.zoom import zoom_to_source
-
-    q = zoom_to_source(view.zv, K_full_src)
-    H, W = int(hw_full_src[0]), int(hw_full_src[1])
-    ok = (q[:, 0] >= 0) & (q[:, 0] < W) & (q[:, 1] >= 0) & (q[:, 1] < H)
-    return ok.reshape(view.zv.hw)
+    return _in_photo(view.zv, K_full_src, hw_full_src)
 
 
 def view_rotation_check(R_v) -> float:
@@ -141,4 +158,5 @@ def view_rotation_check(R_v) -> float:
     return float(np.abs(R.T @ R - np.eye(3)).max())
 
 
-__all__ = ["L2View", "lookat_rotation", "plan_level2", "render_level2", "tile_offsets", "view_rotation_check"]
+__all__ = ["L2View", "coverage", "lookat_rotation", "plan_level2", "render_level2", "source_valid", "tile_offsets",
+           "view_rotation_check"]

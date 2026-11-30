@@ -2047,14 +2047,15 @@ per dataset in a plan file before any arm runs (protocol v2).
 |---|---|---|
 | 0 · checks | unit tests (CPU) + gate Z0 on the GPU | ~10 min |
 | 1 · data + plans | DA3-BENCH HiRoom / DTU / ETH3D (ETH3D's GT depth maps stay in the zip), `inspect`, frozen +zoom plans | ~40 min |
+| 1b · smoke run | every arm, every step, first scene of each dataset (`zoomnest/smoke`, never read by the gates) | ~30 min |
 | 2 · Z1 headroom | `released` + `zoomnest_gtcam` on ETH3D + HiRoom (DA3-Small). **Z1 FAIL = stop** (pre-registered) | ~1 h |
 | 3 · Z2–Z4 | every arm on ETH3D / HiRoom / DTU (DA3-Small); F1 / DTU CD for `released`, `zoomnest`, `released_1x` | ~3–4 h |
 | 4 · Z5 | DA3-Base: `released` + `zoomnest` | ~2 h |
 | 5 · results | `analyse`: gates, tables, `summary.md` | ~1 min |
 
-**Session 2:** attach the session-1 output, set `RESUME_FROM`, run all. The ETH3D plan is regenerated once as protocol
-v2 (ZOOMNEST.md §14; no arm has run on it), then never again. A stopped session resumes: finished arms
-(`views_*.json`) are skipped. Send `zoomnest/summary.md` and `zoomnest/gates.json`.
+**Session 2:** attach the latest earlier output, set `RESUME_FROM`, run all. Plans are protocol v2 (ZOOMNEST.md §14)
+and never regenerated once they exist. A stopped session resumes: finished arms (`views_*.json`) are skipped. Send
+`zoomnest/summary.md` and `zoomnest/gates.json`.
 Settings: **GPU T4 ×2** (one works), **Internet on**; ETH3D needs ~25 GB of `/tmp`."""),
     code(SETUP),
     code(OFFICIAL),
@@ -2063,7 +2064,7 @@ Settings: **GPU T4 ×2** (one works), **Internet on**; ETH3D needs ~25 GB of `/t
     md("### Configuration"),
     code('''import torch, shutil, glob, json
 DATASETS = ["hiroom", "dtu", "eth3d"]     # the +zoom datasets (paper Tab. 2 / 3)
-RUN = {"tests": True, "parity": True, "data": True, "inspect": False, "protocol": True,
+RUN = {"tests": True, "parity": True, "data": True, "inspect": False, "protocol": True, "smoke": True,
        "z1": True, "z2": True, "z5": True, "analyse": True}
 MAX_SCENES = 0                            # 0 = all scenes (the gates need every scene)
 RESUME_FROM = ""                          # output root of an earlier session (Add Input > Your Work > "Copy path")
@@ -2076,6 +2077,7 @@ PROTOCOL_VERSION = 2
 OUT = "/kaggle/working/zoomnest"
 LOGS = f"{OUT}/logs"
 RESULTS = f"{OUT}/results"                # standard result records (commit these)
+SMOKE_DIR = f"{OUT}/smoke"                # smoke run (first scene per dataset): never read by the gates
 WORK = "/tmp/zn_work"
 BENCH = "/tmp/da3bench"
 ZIPS = "/tmp/zips"
@@ -2085,7 +2087,7 @@ NGPU = max(1, torch.cuda.device_count())
 import psutil
 RAM_GB = psutil.virtual_memory().total / 2**30
 FUSION_WORKERS = max(1, min(4, os.cpu_count() or 1, int((RAM_GB - 4) // 10)))
-for d in (OUT, LOGS, RESULTS, ZIPS):
+for d in (OUT, LOGS, RESULTS, f"{SMOKE_DIR}/results", ZIPS):
     os.makedirs(d, exist_ok=True)
 if RESUME_FROM:
     assert os.path.exists(RESUME_FROM), f"RESUME_FROM not found: {RESUME_FROM}"
@@ -2179,51 +2181,58 @@ for d in DATASETS:
         ne = sum(len(s["eval"]) for s in pl["scenes"].values())
         print(f"{d}: protocol v{pl.get('protocol_version', 1)}, {len(pl['scenes'])} scenes, {nz} zoomed photos, "
               f"{ne} evaluation regions, skipped: {len(pl['skipped'])}")'''),
-    md("""### 2 · Z1 headroom: does the nested pass add fine structure when level 1's cameras are perfect?
-`released` and `zoomnest_gtcam` on ETH3D + HiRoom (DA3-Small): the ROI fine-structure error ratio must have a 95% CI
-upper bound <= 0.90. **FAIL stops #5** (pre-registered); INCONCLUSIVE continues without a headroom claim.
-Each arm: inference (one GPU per arm), harness scoring (`SCORER`), ROI metrics (`views`), exports deleted."""),
+    md("""### 1b · Smoke run: every arm, every step, on the first scene of each dataset (~30 min)
+Inference, harness scoring, ROI metrics, cleanup, exactly as below but on one scene per dataset, in `zoomnest/smoke`
+(the gates never read it). It catches a crash in minutes instead of hours into the run, and stops the notebook if an
+arm produces no ROI metric. Send the printed table if anything looks wrong."""),
     code('''from da3.enhancements.zoomnest import ZoomNestSpec
 
-def tag_for(m, d, arm):
-    return f"zn_{m}_{d}{LIM}__{arm}"
+def tag_for(m, d, arm, smoke=False):
+    return f"zn_{m}_{d}{'_smoke' if smoke else LIM}__{arm}"
 
 def views_path(t):
-    return f"{OUT}/views_{t}.json"
+    return f"{SMOKE_DIR if '_smoke__' in t else OUT}/views_{t}.json"
 
 def arm_modes(arm):
     return MODES.split() if arm in RECON_ARMS else ["pose"]
 
-def bench_cmd(py, m, d, arm, modes, extra):
+def bench_cmd(py, m, d, arm, modes, extra, smoke=False):
     enh, var = ("baseline", "head") if arm == "released_1x" else ("zoomnest", arm)
     return [py, "scripts/eval_bench.py", "--official-src", OFFICIAL_SRC, "--bench-root", BENCH, "--work-root", WORK,
-            "--weights", f"official:{m}", "--datasets", d, "--modes", *modes, "--max-scenes", str(MAX_SCENES),
-            "--tag", tag_for(m, d, arm), "--enhancement", enh, "--variant", var,
-            "--baseline-tag", tag_for(m, d, "released"), "--results-root", RESULTS,
+            "--weights", f"official:{m}", "--datasets", d, "--modes", *modes,
+            "--max-scenes", str(1 if smoke else MAX_SCENES),
+            "--tag", tag_for(m, d, arm, smoke), "--enhancement", enh, "--variant", var,
+            "--baseline-tag", tag_for(m, d, "released", smoke),
+            "--results-root", f"{SMOKE_DIR}/results" if smoke else RESULTS,
             "--zoomnest", f"arm={arm},plan={OUT}/plan_{d}.json", *extra]
 
-def run_arms(m, d, arms):
+def run_arms(m, d, arms, smoke=False):
     """Inference of up to NGPU arms in parallel (one GPU each), then scoring, ROI metrics, cleanup."""
-    todo = [a for a in arms if not is_done(views_path(tag_for(m, d, a)))]
+    todo = [a for a in arms if not is_done(views_path(tag_for(m, d, a, smoke)))]
     for a in arms:
         if a not in todo:
-            print("already done:", tag_for(m, d, a))
+            print("already done:", tag_for(m, d, a, smoke))
     for i in range(0, len(todo), NGPU):
         procs = []
         for g, arm in enumerate(todo[i:i + NGPU]):
-            t = tag_for(m, d, arm)
+            t = tag_for(m, d, arm, smoke)
             env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(g))
             log = open(f"{LOGS}/{t}__infer.log", "w")
-            procs.append((arm, t, subprocess.Popen(bench_cmd("python", m, d, arm, arm_modes(arm), ["--infer-only", "--skip-existing"]),
+            procs.append((arm, t, subprocess.Popen(bench_cmd("python", m, d, arm, arm_modes(arm),
+                                                             ["--infer-only", "--skip-existing"], smoke),
                                                    stdout=log, stderr=subprocess.STDOUT, env=env)))
             print(f"[GPU {g}] inference: {t}")
+        failed = []
         for arm, t, p in procs:
             rc = p.wait()
             print("\\n".join(open(f"{LOGS}/{t}__infer.log").read().splitlines()[-3:]))
-            assert rc == 0, f"inference failed for {t}: see {LOGS}/{t}__infer.log"
+            if rc != 0:
+                failed.append(t)
+                print("".join(open(f"{LOGS}/{t}__infer.log").readlines()[-40:]))      # the traceback, to send
+        assert not failed, f"inference failed for {failed}: see {LOGS}/<tag>__infer.log"
         for arm, t, _ in procs:
             print("scoring + ROI metrics:", t)
-            sh(bench_cmd(SCORER, m, d, arm, arm_modes(arm), ["--eval-only", "--fusion-workers", str(FUSION_WORKERS)]),
+            sh(bench_cmd(SCORER, m, d, arm, arm_modes(arm), ["--eval-only", "--fusion-workers", str(FUSION_WORKERS)], smoke),
                f"{LOGS}/{t}__score.log")
             sh(["python", "scripts/zoomnest_eval.py", "views", *HARNESS, "--tag", t, "--plan", f"{OUT}/plan_{d}.json",
                 "--weights", f"official:{m}", *(zip_arg if d == "eth3d" else []), "--out", views_path(t)],
@@ -2231,12 +2240,39 @@ def run_arms(m, d, arms):
             if not KEEP_EXPORTS:
                 shutil.rmtree(f"{WORK}/workspace/evaluation/{t}", ignore_errors=True)
 
-def analyse():
-    sh(["python", "scripts/zoomnest_eval.py", "analyse", "--out-dir", OUT, "--results-root", RESULTS, "--config", CONFIG],
-       f"{LOGS}/analyse.log")
-    return json.load(open(f"{OUT}/gates.json"))
+def analyse(out=OUT, results=RESULTS):
+    sh(["python", "scripts/zoomnest_eval.py", "analyse", "--out-dir", out, "--results-root", results, "--config", CONFIG],
+       f"{LOGS}/analyse{'_smoke' if out == SMOKE_DIR else ''}.log")
+    return json.load(open(f"{out}/gates.json"))
 
-if RUN["z1"]:
+import math
+
+def fin(x):
+    return isinstance(x, (int, float)) and math.isfinite(x)
+
+if RUN["smoke"]:
+    for d in DATASETS:
+        run_arms("da3-small", d, Z2_ARMS, smoke=True)
+    print(f"{'dataset':8s} {'arm':15s} {'fine':>8s} {'AbsRel':>7s} {'localCD':>8s} {'AUC30':>6s} {'tokens':>7s} "
+          f"{'L2':>3s} {'fb':>3s} nest")
+    missing = []
+    for p in sorted(glob.glob(f"{SMOKE_DIR}/views_*.json")):
+        v = json.load(open(p))
+        for r in v["rows"]:
+            if not fin(r.get("local_cd" if v["dataset"] == "dtu" else "roi_fine")):
+                missing.append(f"{v['dataset']}/{r['scene']} {v['arm']}")
+            f = lambda k, fmt: format(r[k], fmt) if fin(r.get(k)) else "-"
+            print(f"{v['dataset']:8s} {v['arm']:15s} {f('roi_fine', '.5f'):>8s} {f('roi_absrel', '.4f'):>7s} "
+                  f"{f('local_cd', '.3f'):>8s} {f('auc30', '.1f'):>6s} {r['tokens']:7d} {r['n_level2']:3d} "
+                  f"{r['fallbacks']:3d} {r['nest']}")
+    assert not missing, f"smoke run: no ROI metric for {missing}: send this output and {LOGS}/*_smoke__*__views.log"
+    analyse(SMOKE_DIR, f"{SMOKE_DIR}/results")
+    print("smoke run OK: every arm ran inference, scoring, ROI metrics and the gate analysis (one scene per dataset)")'''),
+    md("""### 2 · Z1 headroom: does the nested pass add fine structure when level 1's cameras are perfect?
+`released` and `zoomnest_gtcam` on ETH3D + HiRoom (DA3-Small): the ROI fine-structure error ratio must have a 95% CI
+upper bound <= 0.90. **FAIL stops #5** (pre-registered); INCONCLUSIVE continues without a headroom claim.
+Each arm: inference (one GPU per arm), harness scoring (`SCORER`), ROI metrics (`views`), exports deleted."""),
+    code('''if RUN["z1"]:
     for d in [x for x in ("eth3d", "hiroom") if x in DATASETS]:
         run_arms("da3-small", d, ["released", "zoomnest_gtcam"])
     z1 = analyse().get("da3-small", {}).get("Z1")

@@ -164,12 +164,15 @@ def gt_reader(data: str, sd, zipr: ZipReader | None = None):
 
     from da3.eval.gt_depth import GT_DEPTH_DATASETS, gt_depth_index, read_gt_depth
 
+    from da3.enhancements.zoomnest.protocol import norm_key
+
     if data not in GT_DEPTH_DATASETS:
         return None
     index = gt_depth_index(data, sd)
+    by_key = {norm_key(f): e for f, e in index.items()}      # export paths may be spelled differently
 
     def read(f):
-        e = index.get(str(f))
+        e = index.get(str(f)) or by_key.get(norm_key(f))
         if e is None:
             return None
         dpath, mpath, shape = e

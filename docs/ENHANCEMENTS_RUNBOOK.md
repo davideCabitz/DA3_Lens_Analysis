@@ -301,10 +301,13 @@ Plan, arms, gates, real-photo criteria: [ZOOMNEST.md](ZOOMNEST.md). The constant
      part 1.
    - **Keep:** the output (`zoomnest_results.zip`). The plans are the fixed input of every later session (attach it
      and set `RESUME_FROM`), and they are never re-generated.
-3. **Session 2: gates.** Attach the session-1 output, set `RESUME_FROM`, run all with the defaults.
+3. **Session 2: gates.** Attach the latest earlier output (after the first attempt of 2026-11-30: that run's output,
+   which holds the v2 plans), set `RESUME_FROM`, run all with the defaults.
    - **Runs:**
-     - Z0 again with the level-2 margin fix (`parity_da3-small_v2.json`, `parity_da3-base_v2.json`);
-     - the ETH3D plan regenerated once as protocol v2;
+     - Z0 again with the level-2 margin fix (`parity_da3-small_v2.json`, `parity_da3-base_v2.json`; skipped when present);
+     - the plans as protocol v2 (generated once, then never again);
+     - part 1b: a smoke run, every arm and every step on the first scene of each dataset (`zoomnest/smoke`, ~30 min,
+       never read by the gates). It stops the notebook on a crash or a missing ROI metric; send its output then;
      - part 2: Z1 on ETH3D + HiRoom. **Z1 FAIL stops the notebook**, as pre-registered;
      - part 3: every DA3-Small arm on ETH3D / HiRoom / DTU;
      - part 4: DA3-Base `released` + `zoomnest`;

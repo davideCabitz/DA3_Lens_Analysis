@@ -386,3 +386,20 @@ them after seeing results):
      4032 ETH3D footprint is otherwise 24 MP, and the stride is still far finer than any prediction.
   5. **`released_hi`.** Its metadata stores its own high-resolution pass, so its fused point cloud (DTU local Chamfer)
      comes from what it actually predicted.
+- **2026-11-30, session 2, first attempt (stopped before any gate result).**
+  - 103 unit tests passed. **Gate Z0 PASS** again for DA3-Small and DA3-Base with the margin fix (`parity_*_v2.json`).
+  - Plans regenerated as protocol v2. HiRoom: 30 scenes, 90 zoomed photos. DTU: 22 scenes, 88. ETH3D: 11 scenes,
+    43 of 44 zoomed photos (v1: 12); one zoom of one scene has no region.
+  - `released` ran its inference on ETH3D. `zoomnest_gtcam`, the first arm that renders level-2 views on ETH3D,
+    stopped with `ZeroDivisionError` in `render_zoom`: a level-2 tile lay completely outside its source photo, so
+    the image patch it renders from was empty. Nothing was scored, so no result exists.
+  - **Fix 6 (bug, no frozen constant changed).** `plan_level2` set a source photo's view centre and tile extent
+    from all ROI points, including those outside that photo; the visibility rule allows up to half of them. With an
+    ROI extending far beyond the photo, outer tiles missed it.
+    - Now only the ROI points inside the photo set the centre and the tiles.
+    - As a safety net, any tile with no pixel of the photo is dropped.
+    - Per-photo tile coverage is stored in the metadata (`candidates[*].coverage`).
+    - Regression test: `test_level2_tiles_stay_inside_the_source_photo`.
+  - Robustness: the GT depth lookup in `views` also matches images by dataset-relative path.
+  - Notebook: new part 1b, a smoke run. Every arm and every step runs on the first scene of each dataset, in
+    `zoomnest/smoke`, which the gates never read. The notebook stops if an arm yields no ROI metric.

@@ -1,0 +1,299 @@
+"""Enhancement #5 (ZoomNest): geometry, ROI, level-2 planning, nesting, fusion, protocol, adapter no-op."""
+
+import json
+
+import numpy as np
+import pytest
+
+from da3.enhancements.zoomnest import (
+    ARMS,
+    ROI,
+    L2View,
+    ZoomNestSpec,
+    block_nest,
+    depth_along_rays,
+    fixed_focal_view,
+    frame_depth,
+    merge_rois,
+    norm_key,
+    project,
+    roi_from_zoomed,
+    rotated_view,
+    tile_offsets,
+    unproject,
+    view_nest,
+    zoom_w2c,
+)
+from da3.enhancements.zoomnest.geometry import center, pixel_grid, to44
+from da3.enhancements.zoomnest.nest import coarse_in_view
+from helpers import tiny_model
+
+
+def _K(f, h, w):
+    return np.array([[f, 0.0, w / 2.0], [0.0, f, h / 2.0], [0.0, 0.0, 1.0]])
+
+
+def _w2c(R, C):
+    T = np.eye(4)
+    T[:3, :3] = R
+    T[:3, 3] = -np.asarray(R) @ np.asarray(C, np.float64)
+    return T
+
+
+def _rot(axis, deg):
+    a = np.deg2rad(deg)
+    c, s = np.cos(a), np.sin(a)
+    if axis == "y":
+        return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+    return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
+
+
+def _plane_depth(K, w2c, hw, n=(0.0, 0.0, 1.0), d0=5.0):
+    """z-depth of the plane n . X = d0 seen by a pinhole camera (0 where it is behind)."""
+    n = np.asarray(n, np.float64)
+    pts, _ = pixel_grid(hw)
+    rays = np.c_[pts, np.ones(len(pts))] @ np.linalg.inv(K).T
+    T = to44(w2c)
+    rw = rays @ T[:3, :3]
+    t = (d0 - n @ center(T)) / (rw @ n)
+    return np.where(t > 0, t, 0.0).reshape(hw)
+
+
+# ----------------------------------------------------------------------------- spec
+def test_spec_roundtrip_and_arm_settings():
+    s = ZoomNestSpec.parse("arm=zoomnest_x2,plan=/x/plan.json,res=98")
+    assert s.eff_lam == 2.0 and s.cap == s.max_tiles and s.level2
+    assert ZoomNestSpec.parse(s.to_text()) == s
+    assert ZoomNestSpec(arm="zoomnest_mono").eff_nest == "view"
+    assert ZoomNestSpec(arm="zoomnest").eff_nest == "block" and ZoomNestSpec(arm="zoomnest").cap == 16
+    assert ZoomNestSpec(arm="released_1x").protocol_input is None
+    assert ZoomNestSpec(arm="released").protocol_input == "zoomnest:+zoom"
+    for bad in ("arm=nope", "nope=1", "nest=other"):
+        with pytest.raises(ValueError):
+            ZoomNestSpec.parse(bad)
+
+
+# ----------------------------------------------------------------------------- geometry
+def test_fixed_focal_view_looks_at_the_pixel_and_tiles_share_the_centre():
+    K0 = _K(300.0, 240, 320)
+    zv = fixed_focal_view(K0, (250.0, 60.0), 900.0, (98, 98))
+    d = np.linalg.inv(K0) @ np.array([250.0, 60.0, 1.0])
+    uv, _ = project((zv.R_v.T @ d)[None], zv.K, np.eye(4))     # the source ray in zoom coordinates
+    assert np.allclose(uv[0], [49.0, 49.0], atol=1e-9)
+    assert np.allclose(zv.R_v.T @ zv.R_v, np.eye(3), atol=1e-12)
+    t = rotated_view(zv, (30.0, -20.0))
+    d_tile = zv.R_v @ np.array([30.0 / 900.0, -20.0 / 900.0, 1.0])
+    uv2, _ = project((t.R_v.T @ d_tile)[None], t.K, np.eye(4))
+    assert np.allclose(uv2[0], [49.0, 49.0], atol=1e-9) and np.isclose(t.K[0, 0], 900.0)
+
+
+def test_depth_along_rays_is_exact_for_a_virtual_view():
+    hw_s, K_s = (60, 80), _K(70.0, 60, 80)
+    w2c_s = _w2c(_rot("y", 10.0), [0.3, -0.2, 0.0])
+    n = np.array([0.2, 0.1, 1.0]) / np.linalg.norm([0.2, 0.1, 1.0])
+    zv = fixed_focal_view(K_s, (50.0, 25.0), 140.0, (42, 42))
+    w2c_v = zoom_w2c(w2c_s, zv.R_v)
+    dv = _plane_depth(zv.K, w2c_v, zv.hw, n=n)
+    ds = _plane_depth(K_s, w2c_s, hw_s, n=n)
+    pts, (r, c) = pixel_grid(hw_s)
+    got = depth_along_rays(dv, zv.K, w2c_v, K_s, w2c_s, pts)
+    ok = np.isfinite(got)
+    assert ok.sum() > 100
+    assert np.allclose(got[ok], ds[r[ok], c[ok]], rtol=2e-3)
+
+
+def test_unproject_project_roundtrip():
+    K, w2c = _K(80.0, 50, 60), _w2c(_rot("x", 5.0), [0.1, 0.2, -0.3])
+    d = _plane_depth(K, w2c, (50, 60))
+    X, (r, c) = unproject(d, K, w2c)
+    uv, z = project(X, K, w2c)
+    assert np.allclose(uv, np.stack([c + 0.5, r + 0.5], 1), atol=1e-8) and np.allclose(z, d[r, c])
+
+
+# ----------------------------------------------------------------------------- ROI
+def _plane_scene(f_zoom=200.0):
+    hw = (60, 80)
+    Ks, w2cs, depths = [], [], []
+    for x in (-1.0, 0.0, 1.0):                       # three normal photos
+        K, T = _K(100.0, *hw), _w2c(np.eye(3), [x, 0.0, 0.0])
+        Ks.append(K), w2cs.append(T), depths.append(_plane_depth(K, T, hw))
+    K, T = _K(f_zoom, *hw), _w2c(np.eye(3), [0.0, 0.0, 0.0])   # zoomed photo (2x) from the middle position
+    Ks.append(K), w2cs.append(T), depths.append(_plane_depth(K, T, hw))
+    return depths, np.stack(Ks), np.stack(w2cs), [hw] * 4
+
+
+def test_roi_follows_the_zoomed_frustum():
+    depths, Ks, w2cs, hws = _plane_scene()
+    roi = roi_from_zoomed(3, depths, Ks, w2cs, [0, 1, 2], hws, stride=1, zoom=2.0)
+    assert roi is not None and roi.zoomed == [3] and roi.zoom == 2.0
+    # the zoomed photo sees x in [-1, 1], y in [-0.75, 0.75] on the plane z = 5
+    assert -1.3 < roi.lo[0] < -0.8 and 0.8 < roi.hi[0] < 1.3
+    assert roi.lo[2] < 5.0 < roi.hi[2]
+    assert roi.contains(np.array([[0.0, 0.0, 5.0]]))[0] and not roi.contains(np.array([[2.5, 0.0, 5.0]]))[0]
+    again = merge_rois([roi, roi_from_zoomed(3, depths, Ks, w2cs, [0, 1, 2], hws, stride=1, zoom=2.0)])
+    assert len(again) == 1
+    far = ROI(R=roi.R, t=roi.t + np.array([10.0, 0, 0]), lo=roi.lo, hi=roi.hi, points=roi.points, zoomed=[9], zoom=2.0)
+    assert len(merge_rois([roi, far])) == 2
+
+
+def test_tile_offsets_cover_the_roi():
+    assert tile_offsets(300, 200, 504, 0.1) == [(0.0, 0.0)]
+    offs = tile_offsets(1000, 400, 504, 0.1)
+    xs = sorted({o[0] for o in offs})
+    assert len(xs) == 3 and xs[0] - 252 <= -500 and xs[-1] + 252 >= 500
+
+
+# ----------------------------------------------------------------------------- nesting
+def _view(src, R_v=None, f=50.0, side=28):
+    from da3.enhancements.foveated.zoom import ZoomView
+    return L2View(src=src, zv=ZoomView(R_v=np.eye(3) if R_v is None else R_v, K=_K(f, side, side), hw=(side, side),
+                                       box=(0, 0, 0, 0)), tile=0, focal_native=f, upscale=1.0, density=1.0)
+
+
+def test_block_nest_recovers_the_similarity():
+    C1 = np.array([[0.0, 0, 0], [1.0, 0, 0], [0.0, 1.0, 0], [1.0, 1.0, 0.5]])
+    w2c1 = np.stack([_w2c(_rot("y", 5 * i), c) for i, c in enumerate(C1)])
+    s0, R0, t0 = 2.5, _rot("x", 20.0), np.array([0.3, -1.0, 2.0])         # world2 -> world1: X1 = s0 R0 X2 + t0
+    w2c2 = []
+    for T in w2c1:
+        C2 = R0.T @ (center(T) - t0) / s0
+        w2c2.append(_w2c(T[:3, :3] @ R0, C2))
+    views = [_view(i) for i in range(4)]
+    depth2 = [np.full((28, 28), 1.0) for _ in range(4)]
+    b = block_nest(views, w2c1, np.stack(w2c2), depth2, roi_radius=1.0)
+    assert b["ok"], b["reason"]
+    assert np.isclose(b["s"], s0, rtol=1e-6) and b["residual"] < 1e-6
+    assert np.allclose(b["depth"][0], s0)
+    assert np.allclose(b["w2c"][2], w2c1[2], atol=1e-6)
+    few = block_nest(views[:2], w2c1, np.stack(w2c2)[:2], depth2[:2], roi_radius=1.0)
+    assert not few["ok"] and "fewer than 3" in few["reason"]
+
+
+def test_view_nest_aligns_to_the_source_depth_along_exact_rays():
+    hw_s, K_s = (40, 56), _K(50.0, 40, 56)
+    w2c_s = _w2c(np.eye(3), [0.0, 0.0, 0.0])
+    n = np.array([0.1, 0.0, 1.0]) / np.linalg.norm([0.1, 0.0, 1.0])
+    d_s = _plane_depth(K_s, w2c_s, hw_s, n=n)
+    zv = fixed_focal_view(K_s, (30.0, 18.0), 100.0, (28, 28))
+    v = L2View(src=0, zv=zv, tile=0, focal_native=50.0, upscale=2.0, density=1.0)
+    true_v = _plane_depth(zv.K, zoom_w2c(w2c_s, zv.R_v), zv.hw, n=n)
+    coarse = coarse_in_view(v, d_s, K_s, w2c_s)
+    ok = coarse > 0
+    assert ok.mean() > 0.8 and np.allclose(coarse[ok], true_v[ok], rtol=0.02)
+    out = view_nest([v], [0.5 * true_v + 0.1], [d_s], np.stack([K_s]), np.stack([w2c_s]))
+    assert out["ok"][0]
+    assert np.allclose(out["depth"][0][ok], true_v[ok], rtol=0.03)
+
+
+# ----------------------------------------------------------------------------- fusion
+def test_frame_depth_replaces_only_inside_the_roi():
+    depths, Ks, w2cs, hws = _plane_scene()
+    roi = roi_from_zoomed(3, depths, Ks, w2cs, [0, 1, 2], hws, stride=1, zoom=2.0)
+    i = 1                                            # the middle frame; its own level-2 view sees the plane 10% farther
+    zv = fixed_focal_view(Ks[i], (40.0, 30.0), 200.0, (56, 56))
+    w2c_v = zoom_w2c(w2cs[i], zv.R_v)
+    d_v = 1.1 * _plane_depth(zv.K, w2c_v, zv.hw)
+    out = frame_depth(depths[i], Ks[i], w2cs[i], [roi], [(0, d_v, zv.K, w2c_v, None, i)], blend_band=0.05)
+    X, (r, c) = unproject(depths[i], Ks[i], w2cs[i])
+    covered = (np.abs(X[:, 0]) < 0.6) & (np.abs(X[:, 1]) < 0.6)     # the level-2 view sees |x|, |y| < 0.7 on the plane
+    deep = (roi.depth_inside(X) > 0.06) & covered
+    outside = ~roi.contains(X)
+    assert deep.any() and outside.any()
+    assert np.allclose(out[r[deep], c[deep]], 1.1 * depths[i][r[deep], c[deep]], rtol=1e-3)
+    assert np.array_equal(out[r[outside], c[outside]], depths[i][r[outside], c[outside]])
+    assert np.array_equal(frame_depth(depths[i], Ks[i], w2cs[i], [roi], []), depths[i].astype(np.float32))
+
+
+# ----------------------------------------------------------------------------- protocol
+def test_norm_key_is_mount_independent():
+    a = norm_key("workspace/benchmark_dataset/eth3d/courtyard/images/dslr_images/DSC_1.JPG")
+    b = norm_key("/tmp/da3bench/eth3d/courtyard/images/dslr_images/DSC_1.JPG")
+    assert a == b == "eth3d/courtyard/images/dslr_images/DSC_1.JPG"
+
+
+def _write_images(folder, n=4, h=120, w=160):
+    import cv2
+
+    rng = np.random.default_rng(0)
+    files = []
+    for i in range(n):
+        p = folder / f"{i:03d}.png"
+        img = rng.integers(0, 255, (h, w, 3), dtype=np.uint8)
+        cv2.imwrite(str(p), img)
+        files.append(str(p))
+    return files
+
+
+def _plan(tmp_path, files, h=120, w=160):
+    keys = [norm_key(f) for f in files]
+    K = _K(150.0, h, w).tolist()
+    plan = {"version": 1, "scenes": {"toy/scene": {
+        "frames": keys, "gt_K": [K] * len(files),
+        "gt_w2c": [_w2c(np.eye(3), [0.4 * i, 0.0, 0.0])[:3].tolist() for i in range(len(files))],
+        "zooms": [{"id": 0, "source": keys[1], "zoom": 2.0, "box": [40, 30, 80, 60], "selector": "texture"}],
+        "eval": []}}}
+    p = tmp_path / "plan.json"
+    p.write_text(json.dumps(plan))
+    return str(p)
+
+
+def test_make_zoomed_renders_a_sharp_two_times_zoom(tmp_path):
+    from da3.enhancements.zoomnest import load_plan, make_zoomed
+    from da3.io_utils import read_rgb
+
+    files = _write_images(tmp_path)
+    plan = load_plan(_plan(tmp_path, files))
+    entry = plan["scenes"]["toy/scene"]
+    z = make_zoomed(entry, [read_rgb(f) for f in files], entry["frames"])
+    assert len(z) == 1 and z[0]["src"] == 1
+    assert z[0]["image"].shape[:2] == (60, 80)                  # native region size: no upscaling
+    assert abs(z[0]["zoom"] - 2.0) < 0.05
+
+
+# ----------------------------------------------------------------------------- adapter
+@pytest.mark.parametrize("arm", ARMS)
+def test_no_zoomed_photo_is_bit_identical_to_the_original_adapter(tmp_path, arm):
+    from da3.enhancements.zoomnest.adapter import ZoomNestAPI
+    from da3.eval.bench_adapter import OursAsOfficialAPI
+
+    files = _write_images(tmp_path)
+    m = tiny_model("da3-small")
+    ref = OursAsOfficialAPI(m, "cpu", process_res=98).predict(files)
+    pred = ZoomNestAPI(m, "cpu", spec=ZoomNestSpec(arm=arm, res=98)).predict(files)
+    for k in ("depth", "conf", "extrinsics", "intrinsics"):
+        assert np.array_equal(ref[k], pred[k]), k
+
+
+def test_zoomed_scene_keeps_the_level1_cameras_in_every_arm(tmp_path):
+    """Construction check (gate Z0): with zoomed photos, every arm except released_hi / gtcam exports the
+    level-1 cameras of the released pass on frames + zoomed photos."""
+    from da3.enhancements.zoomnest.adapter import META_FILE, ZoomNestAPI
+
+    files = _write_images(tmp_path)
+    plan = _plan(tmp_path, files)
+    m = tiny_model("da3-small")
+    preds = {}
+    for arm in ("released", "fuse_only", "zoomnest", "zoomnest_view", "zoomnest_mono", "zoomnest_mixed",
+                "zoomnest_x2", "released_hi", "zoomnest_gtcam"):
+        api = ZoomNestAPI(m, "cpu", spec=ZoomNestSpec(arm=arm, res=98, plan=plan, min_roi_px=14))
+        exp = tmp_path / f"exp_{arm}"
+        preds[arm] = api.inference(files, export_dir=str(exp))
+        meta = np.load(exp / "exports" / META_FILE)
+        assert int(meta["n_export"]) == 4 and meta["zooms"].shape == (5,)
+        assert str(meta["scene"]) == "toy/scene" and list(meta["zoom_src"]) == [1]
+        assert preds[arm]["depth"].shape[0] == 4 and np.isfinite(preds[arm]["depth"]).all()
+    for arm in ("fuse_only", "zoomnest", "zoomnest_view", "zoomnest_mono", "zoomnest_mixed", "zoomnest_x2"):
+        assert np.array_equal(preds[arm]["extrinsics"], preds["released"]["extrinsics"]), arm
+        assert np.array_equal(preds[arm]["intrinsics"], preds["released"]["intrinsics"]), arm
+    assert np.array_equal(preds["fuse_only"]["depth"], preds["released"]["depth"])
+    gt = json.load(open(plan))["scenes"]["toy/scene"]["gt_w2c"]
+    assert np.allclose(preds["zoomnest_gtcam"]["extrinsics"], np.asarray(gt, np.float32), atol=1e-5)
+
+
+def test_uniform_res_matches_the_token_budget():
+    from da3.enhancements.zoomnest.adapter import uniform_res
+
+    assert uniform_res(504, 1000, 0, 1008) == 504
+    r = uniform_res(504, 1000, 1000, 1008)
+    assert r % 14 == 0 and 700 <= r <= 714
+    assert uniform_res(504, 100, 10000, 1008) == 1008

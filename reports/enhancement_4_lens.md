@@ -7,7 +7,9 @@
   lengths, P1 gives no visibly better reconstruction with any model (§4.4, discussion point 11). Base's numeric gain
   hides one misplaced photo.
 - **Correction:** COLMAP overestimates the 2× focal length by about 30%. The 48 mm columns against COLMAP are biased.
-- **Open:** the v3 benchmark control (D1 tokens vs pixels).
+- **v3 benchmark control (2026-11-30, DA3-Small, HiRoom 2×):** D1's gain is token count. With the same tokens, the
+  real extra pixels add nothing measurable (share of the gain −0.4% [−1.4%, +0.4%]; C1 INCONCLUSIVE by the
+  pre-registered rule). LENS.md §12 "Plan v3".
 
 **Plan v2 run (2026-11-27; `configs/lens_analysis_v2.yaml`; §4.5):**
 - P1 with the true zoom beats the released DA3 at every zoom (V1 PASS ×3, +15 to +18 AUC@30).
@@ -263,13 +265,17 @@ instead of 3.3 s per scene.
    - At 3× the median scene is fine (1.035), but a few low-texture HiRoom rooms break completely: scale ratios 4.9,
      4.4 and 2.8. That is worse than the released DA3 (2.8) and unpadded P1 (1.1–1.7) on the same scenes.
    - At 3× the content is about 12 × 12 patches inside the canvas.
-8. **D1: the zoomed views' depth gets finer at no cost to cameras or scale. Whether the gain comes from the extra
-   pixels is still open.**
+8. **D1: the zoomed views' depth gets finer at no cost to cameras or scale. The gain comes from the extra tokens, not
+   the extra pixels.**
    - At 2× on HiRoom the fine-structure error halves, and every scene improves.
    - But 7Scenes, whose crops hold no real extra pixels, also improves. Part of the gain is therefore "more tokens on
      the same content".
-   - A token-matched control arm (the detail pass on a blurred copy) separates the two. It is the next cheap step
-     (LENS.md §13). D1 also inherits padded's failures at 3×.
+   - The token-matched control (plan v3, 2026-11-30: the detail pass on a copy blurred to the padded pixels) gives
+     the same fine structure as the real pixels. The pixels explain −0.4% [−1.4%, +0.4%] of the gain (C1
+     INCONCLUSIVE by the pre-registered rule; C2 / C3 PASS).
+   - This fits the architecture: the Dual-DPT head reads only token features, with no RGB skip path. DA3's depth
+     detail follows patches per object, like its depth scale (F1). Scope: DA3-Small, HiRoom, factor 2.
+   - D1 also inherits padded's failures at 3×.
 9. **On real lenses, P1 helps through the wide-angle side; the telephoto problem is smaller than the benchmark
    suggests.**
    - On the fountain photos P1 lowers the camera-centre error against COLMAP by 37% and raises AUC@30 by 11 points.

@@ -77,7 +77,10 @@ Top 3 from the multi-agent study (docs/da3_enhancement_report.md §4–5). Run t
   - [ ] copy `lens/results/*` from the v2 `lens_results.zip` (it contains the v1 records too) into `experiments/results/`, commit
   - [x] D1 token-matched control implemented (2026-11-29): arm `nestlow_oracle`, plan `configs/lens_analysis_v3.yaml`
         (C1-C3), notebook 10 part 3c, tests
-  - [!] `10_lens` session 4 (plan v3, ~25 min, RESUME_FROM = the v2 output) -> send `lens/v3/summary_v3.md`
+  - [x] `10_lens` session 4, plan v3 (2026-11-30, DA3-Small, HiRoom 2×): C1 INCONCLUSIVE (tight null), C2 / C3 PASS.
+        D1's gain = tokens; extra pixels' share −0.4% [−1.4%, +0.4%]. LENS.md §12 "Plan v3"
+  - [ ] copy `lens/results/lens/lens_da3-small_z2_f30__analysis_v3.json` (v3 `lens_results.zip`) into
+        `experiments/results/lens/`, commit
   - [x] photo demo: arm `detail` (P1 + D1, `nest_into`) and `--plan-only` EXIF check in `lens_demo.py`; demo-only recipe
         in ENHANCEMENTS_RUNBOOK.md 3d
   - [x] photo demo run, fountain with zoom (2026-11-29, DA3-Base, 46 photos 0.5x / 1x / 2x, COLMAP 46/46): P1 AUC@30
@@ -96,7 +99,7 @@ Top 3 from the multi-agent study (docs/da3_enhancement_report.md §4–5). Run t
   - [x] Blender check (Base lens_k vs released): no better result, duplicated basin -> IMG_4871 misplaced in every P1
         arm of Base and silently skipped by the reprojection metric (Base K2 pass = artifact); demo now reports photos
         without overlap
-  - [ ] optional: v3 benchmark control (D1 tokens vs pixels), ~25 min
+  - [x] v3 benchmark control (D1 tokens vs pixels): run 2026-11-30, see session 4 above
   - [ ] final write-up / slides for #4 (benchmark fix + real-photo findings)
   - [ ] `--focal-source da3` on real photos (P1 without EXIF)
   - [ ] D1 variant: detail pass in DA3's pose-conditioned mode (paper Sec. 3.2)
@@ -109,6 +112,19 @@ Top 3 from the multi-agent study (docs/da3_enhancement_report.md §4–5). Run t
   - [x] the online demo runs DA3NESTED-GIANT-LARGE-1.1 (its own cameras match COLMAP within degrees): notebook 04
         `OFFICIAL_REFERENCE` reproduces it (reference only); comparisons stay same-model (small / base / large)
   - [ ] DA3-Base run (optional)
+- [ ] #5 ZoomNest (training-free; docs/ZOOMNEST.md, plan drafted 2026-11-30 after v3: detail follows tokens)
+  - [x] plan reviewed; `configs/zoomnest_analysis.yaml` frozen 2026-11-30 (SHA-256 e6506c9aacd6, ZOOMNEST.md §14)
+  - [x] implemented 2026-11-30 (not run): `src/da3/enhancements/zoomnest/` (spec, geometry, roi, views, nest, fusion,
+        protocol, adapter), `tests/test_zoomnest.py`, `eval_bench.py --zoomnest`, `zoomnest_eval.py` inspect / protocol /
+        parity, notebook `11_zoomnest` parts 0-1
+  - [!] `11_zoomnest` session 1 (tests, gate Z0, data, inspect, plans) -> send parity_da3-small.json, inspect.json,
+        plan summary; keep the output (plans are fixed)
+  - [ ] `zoomnest_eval.py` views (ROI fine-structure error; DTU local Chamfer after inspect) + analyse (Z1-Z5);
+        notebook parts 2-4; `scripts/zoomnest_demo.py` (Fountain_Zoom, R1 held-out 2x photos)
+  - [ ] Z1 headroom (Small, ETH3D + HiRoom) -> go / no-go; Z2-Z4 (Small); Z5 (Base); `released_1x` vs paper Tab. 2 / 3
+  - [ ] photo demo on Fountain_Zoom (held-out IMG_4877 / IMG_4883 + partners 4878 / 4884): R1-R4; Blender blind A/B
+        (>= 3 viewers); optional 5x set (recipe ZOOMNEST.md §8)
+  - [ ] DA3-Large descriptive; reports/enhancement_5_zoomnest.md; slides
 - [ ] "enhancement experiment" template (config + eval command)
 - [ ] VGGT / Pi3 / DA2 comparisons (not started)
 

@@ -286,6 +286,24 @@ Plan, hypothesis, novelty and the pre-registered gates: [LENS.md](LENS.md) (cons
    `experiments/results/` (sub-folders `baseline/`, `lens/`) and commit. The photo-demo Blender packages are separate
    zips under `lens/demo/<model>/`.
 
+## 3d. Run `11_zoomnest` (enhancement #5: ZoomNest)
+
+Plan, arms, gates, real-photo criteria: [ZOOMNEST.md](ZOOMNEST.md). The constants (`configs/zoomnest_analysis.yaml`) are
+**frozen**; the notebook prints the config's SHA-256, which must read `e6506c9aacd6`.
+
+1. **Push the repo**, import `notebooks/11_zoomnest.ipynb`, **Accelerator = GPU T4 ×2**, Internet on.
+2. **Session 1: checks, data, plans** (this version of the notebook). Run all with the defaults.
+   - **Runs:** unit tests, gate Z0 on the GPU (`parity_da3-small.json`), the downloads, `inspect` and one frozen plan
+     per dataset (`plan_hiroom.json`, `plan_dtu.json`, `plan_eth3d.json`).
+   - **Disk:** HiRoom and DTU are extracted. The ETH3D zip (15 GB) stays in `/tmp/zips`, because its ~100 MB GT depth
+     maps are read from it. If `/tmp` is too small, drop `"eth3d"` from `DATASETS` and run it in a session of its own.
+   - **Send:** `zoomnest/parity_da3-small.json`, `zoomnest/inspect.json` and the plan summary printed at the end of
+     part 1.
+   - **Keep:** the output (`zoomnest_results.zip`). The plans are the fixed input of every later session (attach it
+     and set `RESUME_FROM`), and they are never re-generated.
+3. **Later sessions:** gates Z1–Z5 and the Fountain_Zoom photo demo. They arrive with the next version of the
+   notebook.
+
 ## 4. Save the results (needed for 09)
 
 - Download the zip from the notebook output: `self_audit_results.zip` (05) or

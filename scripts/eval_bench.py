@@ -38,6 +38,10 @@ Enhancement hooks:
   the zoomed set) or "arm=canon_self,zoom=2,fraction=0.3" (da3.enhancements.lens, docs/LENS.md).
   Unposed modes only. The record's protocol gets input="lens:...", so these runs are only ever
   compared with runs of the same protocol. Pass the same --lens with --eval-only.
+* `--zoomnest SPEC`: enhancement #5, ZoomNest: the "+zoom" protocol (the frozen plan's zoomed photos
+  added inside the adapter) and one arm, e.g. "arm=zoomnest,plan=/kaggle/working/zoomnest/plan_eth3d.json"
+  (da3.enhancements.zoomnest, docs/ZOOMNEST.md). Unposed modes only; protocol input "zoomnest:+zoom"
+  (arm released_1x: the paper protocol, no input tag). Pass the same --zoomnest with --eval-only.
 """
 
 from __future__ import annotations
@@ -134,6 +138,7 @@ def main():
     ap.add_argument("--meter", action="store_true", help="write per-scene efficiency meta (enhancement #2)")
     ap.add_argument("--foveated", default="", help="enhancement #2 spec, e.g. 'fraction=0.25,context_res=252'")
     ap.add_argument("--lens", default="", help="enhancement #4 spec, e.g. 'arm=canon_self,zoom=2,fraction=0.3'")
+    ap.add_argument("--zoomnest", default="", help="enhancement #5 spec, e.g. 'arm=zoomnest,plan=plan_eth3d.json'")
     ap.add_argument("--adapter", default=None,
                     help="LoRA adapter (scripts/train_lora.py) on the released --weights; setting 'official+LoRA'")
     ap.add_argument("--notes", default="")
@@ -155,6 +160,22 @@ def main():
         lens_spec = LensSpec.parse(args.lens)
         if not any(item.strip().startswith("res=") for item in args.lens.split(",")):
             lens_spec = replace(lens_spec, res=args.process_res)   # the spec's resolution defaults to --process-res
+
+    zn_spec = None
+    if args.zoomnest:
+        if args.lens or args.foveated or args.dump_audit or args.meter or args.adapter or args.engine != "ours":
+            ap.error("--zoomnest needs --engine ours and cannot be combined with other enhancement hooks")
+        if "recon_posed" in args.modes:
+            ap.error("--zoomnest: the +zoom protocol is unposed only (modes pose, recon_unposed)")
+        from dataclasses import replace as _replace
+
+        from da3.enhancements.zoomnest import ZoomNestSpec
+
+        zn_spec = ZoomNestSpec.parse(args.zoomnest)
+        if zn_spec.plan:
+            zn_spec = _replace(zn_spec, plan=str(Path(zn_spec.plan).resolve()))
+        if not any(item.strip().startswith("res=") for item in args.zoomnest.split(",")):
+            zn_spec = _replace(zn_spec, res=args.process_res)
 
     from da3.eval.harness import prepare_workspace
 
@@ -193,7 +214,12 @@ def main():
             from da3.enhancements.self_audit import AuditDumper
 
             dumper = AuditDumper(ray_solver=official_ray_solver, repass=not args.no_repass)
-        if lens_spec is not None:
+        if zn_spec is not None:
+            from da3.enhancements.zoomnest.adapter import ZoomNestAPI
+
+            api = ZoomNestAPI(model, args.device, spec=zn_spec, use_ray_pose=args.use_ray_pose,
+                              skip_existing=args.skip_existing)
+        elif lens_spec is not None:
             from da3.enhancements.lens.adapter import LensAPI
 
             api = LensAPI(model, args.device, spec=lens_spec, use_ray_pose=args.use_ray_pose,
@@ -249,7 +275,8 @@ def main():
         "datasets": args.datasets, "modes": args.modes, "max_frames": args.max_frames,
         "scenes": scenes or "all", "use_ray_pose": args.use_ray_pose,
         "process_res": args.process_res, "foveated": args.foveated or None,
-        "lens": None if lens_spec is None else lens_spec.to_text(), "efficiency": efficiency,
+        "lens": None if lens_spec is None else lens_spec.to_text(),
+        "zoomnest": None if zn_spec is None else zn_spec.to_text(), "efficiency": efficiency,
         "means": {k: v.get("mean") for k, v in metrics.items()},
         "per_scene": metrics, "metric_crosscheck_ours_vs_harness": cc,
         "time_inference_s": t_inf, "time_total_s": t_all,
@@ -272,10 +299,14 @@ def main():
         run_notes.append(f"foveated: {args.foveated}")
     if lens_spec is not None:
         run_notes.append(f"lens: {lens_spec.to_text()}")
+    if zn_spec is not None:
+        run_notes.append(f"zoomnest: {zn_spec.to_text()}")
+    proto_input = lens_spec.protocol_input if lens_spec is not None else (
+        zn_spec.protocol_input if zn_spec is not None else None)
     record = make_record(
         enhancement=args.enhancement, variant=variant, tag=args.tag, setting=setting, weights=args.weights,
         protocol=protocol(args.datasets, scenes or "all", args.max_frames, args.modes, "first",
-                          input=None if lens_spec is None else lens_spec.protocol_input),
+                          input=proto_input),
         sec6=summary["means"], sec6_per_scene=metrics, baseline_tag=args.baseline_tag,
         extra={"efficiency": {"all": efficiency}} if efficiency else None,
         commit=summary["commit"], env=summary["env"], notes="; ".join(run_notes), adapter=winfo.get("adapter"),

@@ -13,6 +13,10 @@ Novelty update: the zoom = "moving closer" effect was published for *monocular* 
 - D1 nested detail: PASS on the primary protocol 2× (fine-structure error −52%, cameras unchanged). Its
   pre-registered overall decision is n.a., because no benchmark scene qualifies at 3× (§10).
 
+**Plan v3 run (2026-11-30, §12 "Plan v3"):** the token-matched control explains all of D1's gain. With the same
+tokens, the real extra pixels add nothing measurable (share of the gain −0.4% [−1.4%, +0.4%]; C1 INCONCLUSIVE by the
+pre-registered rule, C2 / C3 PASS). In DA3-Small, depth detail follows tokens per object, not pixel sharpness.
+
 **Photo demo on real lenses (2026-11-29, fountain in Trento, 46 iPhone photos at 0.5× / 1× / 2×, DA3-Base; §12
 "Photo demo"):**
 - P1 with EXIF focal lengths improves the reconstruction against COLMAP: AUC@30 44.3 → 55.3, camera-centre error
@@ -533,6 +537,40 @@ Decision "D1 adds detail" (both protocols): **n.a.**, because z3 has no eligible
      - part of the gain is token count, not extra pixels (§10). Without a token-matched control, the claim is "the
        zoomed views' depth gets finer", not yet "real zoom adds detail".
 
+### Plan v3: D1 token-matched control (2026-11-30, DA3-Small [official], z2_f30; `configs/lens_analysis_v3.yaml`, SHA-256 71628d0cc73f)
+
+Unit tests and GPU parity pass (the new arm is bit-identical with no zoomed view). The v2 runs of `native`,
+`canonpad_oracle` and `nest_oracle` were reused. All three D1-type arms have the padded cameras (AUC@30 68.1). The
+control `nestlow_oracle` feeds the detail pass each zoomed view reduced to the 252 px the padded pass saw, then
+upscaled to 504 px: same tokens, same alignment, no extra pixels. Summary: `lens/v3/summary_v3.md`.
+
+| Gate (30 HiRoom scenes with real extra pixels, 95% CIs) | Decision | Estimate [CI] |
+|---|---|---|
+| C1: real pixels add fine structure (log-depth gradient error, nest − control < 0) | **INCONCLUSIVE** | 0.0000 [−0.0000, 0.0000] |
+| C2: not less accurate than the control (Δ AbsRel ≤ 0.01) | **PASS** | 0.0001 [−0.0012, 0.0014] |
+| C3: the control keeps the padded cameras | **PASS** | max \|Δ AUC@30\| 0.000 |
+| (descriptive) token effect, control − padded | – | −0.0028 [−0.0032, −0.0024] |
+| (descriptive) share of D1's gain explained by the extra pixels | – | −0.004 [−0.014, 0.004] |
+| (descriptive) 7Scenes (no full extra detail), nest − control | – | 0.0000 [0.0000, 0.0000] |
+
+Per-view files, HiRoom (descriptive): mean gradient error padded 0.00451, control 0.00173, nested 0.00174. Nested is
+better than the control in 18 of 30 scenes (median −0.3%).
+
+Decision "real zoom pixels add detail": **INCONCLUSIVE** (C1's CI does not exclude 0).
+
+**What it means**
+1. **D1's gain is token count, all of it.** With the same tokens, a copy of the zoomed view blurred by 2× gives the
+   same fine structure as the real pixels. The pixels' share of the gain is between −1.4% and +0.4%. This is a tight
+   null, not a lack of power. The pre-registered label stays INCONCLUSIVE because C1 tested a sign, not an equivalence.
+2. **Consistent with the architecture and with F1.** The Dual-DPT head reads only the four token feature levels; it has
+   no RGB skip path (`src/da3/heads/dualdpt.py`, `forward(feats, H, W)`). The fine structure of DA3's depth follows
+   the number of patches on an object, not the sharpness inside a patch. The same holds for the depth scale (F1, #2):
+   the grid matters, not the image detail.
+3. **Scope:** DA3-Small, synthetic HiRoom, one factor of 2 (252 → 504 px). Not tested: Base / Large, larger upscaling
+   factors, real photos.
+4. **For "zoomed photos as detail":** in DA3-Small a zoomed photo adds detail because it gives the object more
+   tokens, not because of its extra pixels. Up to 2×, an upscaled crop of a 1× photo should do as well.
+
 ### Photo demo on real lenses (2026-11-29, DA3-Base [official], fountain in Trento)
 
 46 iPhone photos with EXIF: 34 at 24 mm (1×), 6 at 48 mm (2×, a crop of the 48 MP main sensor), 6 at 14 mm (0.5×
@@ -793,7 +831,9 @@ detail where they look, while the rest of the reconstruction stays as P1 makes i
 Proposed order, revised after v2 (each step gated cheaply):
 1. ~~plan v2~~ done: P1 with the true zoom confirmed against the released DA3; padded vs unpadded undecided; D1 PASS
    at 2×.
-2. **Token-matched control for D1**: implemented 2026-11-29, waiting for Kaggle (notebook `10_lens` part 3c, ~15 min).
+2. ~~**Token-matched control for D1**~~ run 2026-11-30 (§12 "Plan v3"): C1 INCONCLUSIVE by the pre-registered rule,
+   descriptively a tight null. D1's gain is token count; the real extra pixels explain at most 0.4% of it
+   (DA3-Small, HiRoom, 2×).
    - Arm `nestlow_oracle`: `nest_oracle`, except the detail pass sees each zoomed view reduced to the padded
      resolution, then upscaled back. Same tokens, no extra pixels.
    - Pre-registered as v3, gates C1–C3. If nested beats this control on HiRoom (C1), the real pixels matter.

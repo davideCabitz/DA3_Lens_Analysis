@@ -81,8 +81,10 @@ arm is negligible. The monocular "zoom = moving closer" effect is published (arX
 discussion: zoomed photos as detail (LENS.md §13). Plan v2 run 2026-11-27 (`configs/lens_analysis_v2.yaml`, LENS.md §12):
 true-zoom P1 beats released at every zoom (V1 PASS ×3); padded vs unpadded P1 undecided (V2 INCONCLUSIVE, trades rotation
 for translation); H_ang fails at 3× on a few scenes; D1 nested detail (`nest_oracle`) PASS at 2×, decision n.a. (no 3×-eligible
-scene). Implemented 2026-11-29, waiting for Kaggle: token-matched D1 control (arm `nestlow_oracle`, `configs/lens_analysis_v3.yaml`,
-notebook 10 part 3c) and the photo demo arm `detail` (P1 + D1, `lens_demo.py`, EXIF check `--plan-only`).
+scene). Token-matched D1 control run 2026-11-30 (arm `nestlow_oracle`, `configs/lens_analysis_v3.yaml`, notebook 10 part 3c,
+DA3-Small, HiRoom 2×): C1 INCONCLUSIVE, descriptively a tight null: D1's gain is token count, the real extra pixels
+explain −0.4% [−1.4%, +0.4%] of it (the DPT head reads only tokens: depth detail follows patches per object, like F1).
+Photo demo arm `detail` (P1 + D1, `lens_demo.py`, EXIF check `--plan-only`).
 Photo demo 2026-11-29 (fountain, 46 iPhone photos 0.5x/1x/2x, DA3-Base, COLMAP 46/46): P1 AUC@30 44.3 -> 55.3, camera error
 -37%, gain from the 0.5x / 1x photos. Same photos with Small / Base / Large: P1 helps Base, mixed for Large, hurts Small;
 `lens_up` dropped; D1 no gain on real photos. Blender: released Large looks better than detail (P1's head focal for 0.5x / 2x
@@ -90,7 +92,11 @@ is wrong) -> `lens_k` / `detail_k` (EXIF focal lengths): K1 PASS (fix works), K2
 photo IMG_4871 misplaced and skipped by the metric; Blender shows a ghost basin) -> #4 CLOSED on real photos 2026-11-30
 (P1 = benchmark fix; no visibly better real-photo reconstruction with any model). Correction: COLMAP's 2x focal is ~30% too long
 (feature matching confirms EXIF), so real 2x is perceived ~2.1x / 2.4x / 2.5x (not under-read; synthetic 2x: 1.08x). LENS.md
-§10 / §12. Open for #4: v3 benchmark control (optional).
+§10 / §12. Next: enhancement #5 "ZoomNest" (training-free, plan drafted 2026-11-30: [docs/ZOOMNEST.md](docs/ZOOMNEST.md)):
+where the photographer zoomed, a second DA3 pass at one shared angular resolution (virtual zoom cameras from the full-resolution
+photos) nested into the released pass as one block; +zoom protocol on the paper's ETH3D / DTU / HiRoom; DA3-Small first, then
+Base; config `configs/zoomnest_analysis.yaml` FROZEN 2026-11-30 (SHA-256 e6506c9aacd6); real photos = Fountain_Zoom with
+held-out 2x photos IMG_4877 / IMG_4883 (+ their same-spot 0.5x partners).
 
 ## Repository layout
 
@@ -105,6 +111,7 @@ photo IMG_4871 misplaced and skipped by the metric; Blender shows a ghost basin)
 - [docs/LORA.md](docs/LORA.md): LoRA platform / enhancement #3 (E3): repository status, expected results, alternatives, how the LoRA works inside DA3, Phase 5 (same photos incl. the fountain set, Blender side by side), open decisions.
 - [docs/LORA_ANALYSIS_PLAN.md](docs/LORA_ANALYSIS_PLAN.md): pre-registered statistics of the LoRA vs the released DA3 (constants in `configs/lora_analysis.yaml`; do not edit after results).
 - [docs/LENS.md](docs/LENS.md): enhancement #4 (P1), lens-consistent DA3, chosen 2026-11-26 after #1-#3 failed their gates: how we got here (failures -> measured findings), the problem (depth scale follows the patch footprint, so mixed-lens photo sets break), hypothesis H_ang vs H_grid, method (equal angular resolution in one pass, native aspect), mixed-lens Sec. 6 protocol, pre-registered gates L0-L4 (`configs/lens_analysis.yaml`; do not edit after results), novelty check, Trento photo demo recipe.
+- [docs/ZOOMNEST.md](docs/ZOOMNEST.md): enhancement #5 (ZoomNest), drafted 2026-11-30 after #4's v3 (depth detail follows tokens, not pixels): measured starting point, hypotheses H_tok / H_eq / H_int, method (zoom recognition, ROI from the zoomed frustum, level-2 virtual zoom views at one angular resolution, block nesting, footprint fusion), arms, +zoom protocol on ETH3D / DTU / HiRoom with the paper's Tab. 2 / 3 numbers, gates Z0-Z5 (`configs/zoomnest_analysis.yaml`, frozen 2026-11-30; do not edit after results), real-photo recipe with 2x / 5x and criteria R1-R4, novelty check, risks, timeline, code map.
 - [TODO.md](TODO.md): running task list for the phases.
 - `src/da3/`: our implementation (installable with `pip install -e .`).
   - `backbone/`: DINOv2 ViT with within-view / cross-view token reordering, RoPE, QK-norm, camera tokens.
@@ -117,13 +124,14 @@ photo IMG_4871 misplaced and skipped by the metric; Blender shows a ghost basin)
   - `export/`: PLY, transforms.json (NeRF/COLMAP style), GLB.
   - `compare/`: standard result record (`experiments/results/<enhancement>/<tag>.json`, schema `da3-result/1`), comparison tables (differences to the original DA3, only within one protocol: same weights, datasets, scenes, frame sampling) and plots.
   - `enhancements/`: one sub-package per enhancement of the frozen DA3; `self_audit/` = enhancement #1 (signals, audit model, pose-source choice/fusion, triple-collocation calibration, dump hook for the benchmark adapter); `foveated/` = enhancement #2 (mixed per-view resolution routing, bit-identical to DA3 at equal resolution, attention-mass balancing, focus selection / token budgets, harness adapter, virtual zoom cameras); `lens/` = enhancement #4 (exact crop / zoom / resize affine geometry, angular-resolution plan, `LensAPI` harness adapter with the mixed-lens protocol and 5 arms, per-view metrics, GT-free reprojection consistency; every arm bit-identical to the released adapter when no view is zoomed).
+  - `enhancements/zoomnest/` = enhancement #5 (ZoomNest, docs/ZOOMNEST.md): ROI from the zoomed frustum (`roi.py`), level-2 virtual zoom views at one angular resolution with tiling (`views.py`), block Sim(3) / per-view nesting (`nest.py`), frame-depth replacement and footprint-fused point cloud (`fusion.py`), +zoom protocol (exact virtual telephotos from the frozen plan, evaluation footprints; `protocol.py`), `ZoomNestAPI` harness adapter with 10 arms (bit-identical to the released adapter with no zoomed photo); `scripts/zoomnest_eval.py` (inspect / protocol / parity; views / analyse next), `scripts/eval_bench.py --zoomnest SPEC`.
   - `lora.py`: switchable LoRA (inserted by name into backbone blocks 4-11, off = bit-identical, merge/unmerge, adapter-only files tied to the base weights' SHA-256); `lora_train.py` (arm targets, gauge / scale alignment, anchor); `lora_stats.py` (pre-registered tests: sign-flip, cluster bootstrap, Holm, non-inferiority).
   - `data/kitti.py` (KITTI raw calib / OXTS poses / LiDAR depth, Eigen-test leakage guard, drive split) and `eval/clip_metrics.py` (clip-scale AbsRel, ATE / RPE).
   - `model.py`: full DA3 network; `config.py`: model/train configs.
 - `configs/`: YAML configs (model size, resolution, views, pose conditioning, training).
 - `scripts/`: entry points (train, eval, infer, parity, checkpoint conversion, Blender import, Blender turntable video).
 - `tests/`: pytest unit tests (`pytest -q`).
-- `notebooks/`: thin Kaggle notebooks (00_setup, 01_parity, 02_train, 03_eval, 04_demo_export (+ 04_demo_export_colab: the same demo on Google Colab), 05_self_audit (+ 05_self_audit_colab), 06_foveated, 07_lora (+ 07_lora_colab, Drive checkpoints; enhancement #3, parts A-I: checks, KITTI, go/no-go, training, KITTI test, Sec. 6, fountain comparison, analysis), 09_compare_all, 10_lens (enhancement #4: unit tests + GPU parity, mixed-lens Sec. 6 protocol on 2x T4, secondary protocols, gates, photo demo with COLMAP pseudo-GT)); all logic stays in `src/` and `scripts/`. Lens scripts: `scripts/lens_eval.py` (parity / views / analyse), `scripts/lens_demo.py` (released vs orientation-only vs P1 on one photo set), `scripts/colmap_reference.py` (pycolmap pseudo ground truth); `scripts/eval_bench.py --lens SPEC`. Result records may carry `protocol.input` (e.g. "lens:zoom=2,fraction=0.3"); `da3.compare` only pairs records with the same input.
+- `notebooks/`: thin Kaggle notebooks (00_setup, 01_parity, 02_train, 03_eval, 04_demo_export (+ 04_demo_export_colab: the same demo on Google Colab), 05_self_audit (+ 05_self_audit_colab), 06_foveated, 07_lora (+ 07_lora_colab, Drive checkpoints; enhancement #3, parts A-I: checks, KITTI, go/no-go, training, KITTI test, Sec. 6, fountain comparison, analysis), 09_compare_all, 10_lens (enhancement #4: unit tests + GPU parity, mixed-lens Sec. 6 protocol on 2x T4, secondary protocols, gates, photo demo with COLMAP pseudo-GT), 11_zoomnest (enhancement #5: session 1 = tests, gate Z0, data, inspect, frozen +zoom plans; arms / gates / photo demo next)); all logic stays in `src/` and `scripts/`. Lens scripts: `scripts/lens_eval.py` (parity / views / analyse), `scripts/lens_demo.py` (released vs orientation-only vs P1 on one photo set), `scripts/colmap_reference.py` (pycolmap pseudo ground truth); `scripts/eval_bench.py --lens SPEC`. Result records may carry `protocol.input` (e.g. "lens:zoom=2,fraction=0.3"); `da3.compare` only pairs records with the same input.
 - `experiments/`: experiment registry (config, seed, commit, metrics per run); `experiments/results/` holds the standard result records (copied from the Kaggle outputs and committed by the user).
 - `reports/`: write-ups (baseline.md, enhancement_1_self_audit.md, enhancement_2_foveated.md, enhancement_3_lora.md, enhancement_4_lens.md); `slides_enhancement_4_lens.md` = slide-by-slide guide for presenting #4 (problem, evidence, method, results, what not to claim).
 

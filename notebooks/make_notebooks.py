@@ -2023,7 +2023,143 @@ for ax, lab in zip(axes, ["AUC@3", "AUC@30", "F1 w/o p."]):
 plt.tight_layout(); plt.show()'''),
     ],
     "10_lens": LENS_NOTEBOOK,
+    "11_zoomnest": None,   # filled below (ZOOMNEST_NOTEBOOK)
 }
+
+
+# ----------------------------------------------------------------------------- 11_zoomnest (enhancement #5)
+ZOOMNEST_NOTEBOOK = [
+    md("""# 11 · Enhancement 5: ZoomNest, the photographer's zoom as a 3D fovea
+Training-free, on the **released** weights (setting **[official]**). Plan, hypotheses, arms, gates and the real-photo
+criteria: `docs/ZOOMNEST.md` · constants (**frozen** 2026-11-30, SHA-256 `e6506c9aacd6`): `configs/zoomnest_analysis.yaml`.
+
+**Idea.** #4 (plan v3) measured that DA3's depth detail follows the tokens spent on an object, not pixel sharpness,
+and that a pass is self-consistent only at one angular resolution. Where the photographer zoomed, ZoomNest runs DA3 a
+second time on that region only, over every photo that sees it, all at one angular resolution (virtual zoom cameras
+rendered from the full-resolution photos), and nests that reconstruction into the released one through the cameras
+the two levels share. With no zoomed photo it returns the released output bit-identically.
+
+**"+zoom" protocol.** The paper's datasets and frames (ETH3D, DTU, HiRoom; <= 100 frames, seed 42) **plus** a few
+zoomed photos per scene: exact virtual telephotos taken from where a frame was (2× and 5×; HiRoom 2× only), fixed once
+per dataset in a plan file before any arm runs.
+
+| Part | What | Status |
+|---|---|---|
+| 0 · checks | unit tests (CPU) + gate Z0 on the GPU (no zoomed photo ⇒ every arm bit-identical; with one: level-1 cameras identical across arms, level 2 runs) | this version |
+| 1 · data + plans | DA3-BENCH HiRoom / DTU / ETH3D (ETH3D's ~100 MB GT depth maps are read from the zip), `inspect` (dataset check), `protocol` (the frozen +zoom plans) | this version |
+| 2 · arms, 3 · gates, 4 · photo demo | Z1 headroom, Z2–Z5, Fountain_Zoom R1–R4 | next version |
+
+**Session 1** (this version): run everything, then download `zoomnest_results.zip` and send `zoomnest/parity_*.json`,
+`zoomnest/inspect.json` and the `[protocol]` lines of the log. The plans (`zoomnest/plan_*.json`) are the fixed input of
+every later session: attach this output and set `RESUME_FROM`.
+Settings: **GPU T4 ×2** (one works), **Internet on**, disk: ETH3D needs ~25 GB of `/tmp` (zip kept for the GT maps)."""),
+    code(SETUP),
+    code(OFFICIAL),
+    md("### Configuration"),
+    code('''import torch, shutil, glob, json
+MODELS = ["da3-small"]                    # gates on DA3-Small first; "da3-base" for Z5
+DATASETS = ["hiroom", "dtu", "eth3d"]     # the +zoom datasets (paper Tab. 2 / 3); drop one if /tmp is short
+RUN = {"tests": True, "parity": True, "data": True, "inspect": True, "protocol": True}
+MAX_SCENES = 0                            # 0 = all scenes (plans must cover every scene)
+RESUME_FROM = ""                          # output root of an earlier session (Add Input > Your Work > "Copy path")
+
+OUT = "/kaggle/working/zoomnest"
+LOGS = f"{OUT}/logs"
+WORK = "/tmp/zn_work"
+BENCH = "/tmp/da3bench"
+ZIPS = "/tmp/zips"
+CONFIG = "configs/zoomnest_analysis.yaml"
+for d in (OUT, LOGS, ZIPS):
+    os.makedirs(d, exist_ok=True)
+if RESUME_FROM:
+    assert os.path.exists(RESUME_FROM), f"RESUME_FROM not found: {RESUME_FROM}"
+    src = f"{RESUME_FROM}/zoomnest" if os.path.exists(f"{RESUME_FROM}/zoomnest") else RESUME_FROM
+    !cp -rn {src}/* {OUT}/
+import hashlib
+print("config SHA-256:", hashlib.sha256(open(CONFIG, "rb").read()).hexdigest()[:12], "(frozen: e6506c9aacd6)")
+
+def is_done(path):
+    try:
+        json.load(open(path)); return True
+    except Exception:
+        return False
+
+def sh(cmd, log):
+    """Run a command, log its output, show the tail, stop the notebook if it fails."""
+    with open(log, "w") as f:
+        p = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT)
+    print("\\n".join(open(log).read().splitlines()[-15:]))
+    assert p.returncode == 0, f"failed (exit {p.returncode}): see {log}"'''),
+    md("""### 0 · Checks: unit tests (CPU) and gate Z0 (GPU)
+`tests/test_zoomnest.py`: exact virtual views and tiles, depth read along shared-centre rays, ROI from the zoomed
+frustum, block Sim(3) recovery, per-view alignment, frame-depth replacement only inside the ROI, the +zoom renderer,
+and every arm bit-identical to the released adapter when no photo is zoomed (tiny random model). Then gate Z0 with the
+released weights on the GPU. The notebook stops if a check fails."""),
+    code('''if RUN["tests"]:
+    sh([sys.executable, "-m", "pytest", "-q", "tests/test_zoomnest.py", "tests/test_lens.py", "tests/test_foveated.py",
+        "tests/test_compare.py"], f"{LOGS}/pytest.log")
+if RUN["parity"]:
+    !python scripts/extract_frames.py /kaggle/working/Depth-Anything-3/assets/examples/robot_unitree.mp4 \\
+        /kaggle/working/samples/robot_unitree --frames 8 --start 0.1 --end 0.6
+    for m in MODELS:
+        p = f"{OUT}/parity_{m}.json"
+        if not is_done(p):
+            sh(["python", "scripts/zoomnest_eval.py", "parity", "--weights", f"official:{m}",
+                "--images", "/kaggle/working/samples/robot_unitree", "--views", "8", "--out", p], f"{LOGS}/parity_{m}.log")
+        chk = json.load(open(p))
+        for name, c in chk["checks"].items():
+            print(("PASS " if c["pass"] else "FAIL ") + name)
+        assert chk["all_pass"], f"gate Z0 failed for {m}: see {p}"
+        if not chk["sanity_pass"]:
+            print(f"NOTE: a level-2 sanity check failed for {m} (not gate Z0): send {p}")'''),
+    md("""### 1 · Data (HF `depth-anything/DA3-BENCH`), dataset check, frozen +zoom plans
+- HiRoom (0.7 GB) and DTU (8.9 GB) are extracted. ETH3D (15.1 GB): the zip stays in `/tmp/zips` and everything except
+  the full-resolution GT depth maps is extracted; the GT maps are read from the zip when needed.
+- `inspect` records what each dataset provides (fields, sizes, GT availability; DTU's GT point clouds are needed for
+  the local Chamfer metric).
+- `protocol` writes one plan per dataset from the frozen config: sampled frames, GT cameras, zoomed photos (source
+  frames, regions) and evaluation footprints. Never re-generated once an arm has run."""),
+    code('''from huggingface_hub import hf_hub_download
+import zipfile
+ETH3D_ZIP = f"{ZIPS}/eth3d.zip"
+if RUN["data"]:
+    os.makedirs(BENCH, exist_ok=True)
+    for d in DATASETS:
+        if d == "eth3d":
+            if not os.path.exists(ETH3D_ZIP):
+                hf_hub_download("depth-anything/DA3-BENCH", "eth3d.zip", repo_type="dataset", local_dir=ZIPS)
+            zf = zipfile.ZipFile(ETH3D_ZIP)
+            keep = [i for i in zf.infolist() if "/ground_truth_depth/" not in i.filename.replace("\\\\", "/")]
+            if not os.path.exists(f"{BENCH}/eth3d"):
+                zf.extractall(BENCH, members=keep)
+            print(f"eth3d: extracted {len(keep)} of {len(zf.infolist())} members (GT depth maps stay in the zip)")
+        elif not os.path.exists(f"{BENCH}/{d}"):
+            z = hf_hub_download("depth-anything/DA3-BENCH", f"{d}.zip", repo_type="dataset", local_dir=ZIPS)
+            zipfile.ZipFile(z).extractall(BENCH); os.remove(z)
+!du -sh {BENCH}/* 2>/dev/null; df -h /tmp | tail -1'''),
+    code('''HARNESS = ["--official-src", OFFICIAL_SRC, "--bench-root", BENCH, "--work-root", WORK]
+zip_arg = ["--eth3d-zip", ETH3D_ZIP] if "eth3d" in DATASETS else []
+if RUN["inspect"]:
+    sh(["python", "scripts/zoomnest_eval.py", "inspect", *HARNESS, "--datasets", *DATASETS, *zip_arg,
+        "--out", f"{OUT}/inspect.json"], f"{LOGS}/inspect.log")
+if RUN["protocol"]:
+    for d in DATASETS:
+        p = f"{OUT}/plan_{d}.json"
+        if is_done(p):
+            print("plan exists (never re-generated):", p); continue
+        sh(["python", "scripts/zoomnest_eval.py", "protocol", *HARNESS, "--dataset", d, "--config", CONFIG,
+            "--max-scenes", str(MAX_SCENES), *(zip_arg if d == "eth3d" else []), "--out", p], f"{LOGS}/protocol_{d}.log")
+for d in DATASETS:
+    p = f"{OUT}/plan_{d}.json"
+    if is_done(p):
+        pl = json.load(open(p))
+        nz = sum(len(s["zooms"]) for s in pl["scenes"].values())
+        ne = sum(len(s["eval"]) for s in pl["scenes"].values())
+        print(f"{d}: {len(pl['scenes'])} scenes, {nz} zoomed photos, {ne} evaluation regions, skipped: {pl['skipped']}")'''),
+    md("### Save: download `zoomnest_results.zip`"),
+    code('''!cd /kaggle/working && rm -f zoomnest_results.zip && zip -qr zoomnest_results.zip zoomnest && ls -la zoomnest_results.zip'''),
+]
+NOTEBOOKS["11_zoomnest"] = ZOOMNEST_NOTEBOOK
 
 
 def main():

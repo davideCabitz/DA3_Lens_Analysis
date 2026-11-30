@@ -1,0 +1,120 @@
+# Pre-registered analysis plan, enhancement #5 "ZoomNest" (docs/ZOOMNEST.md).
+# STATUS: FROZEN on 2026-11-30, before any ZoomNest code or run (SHA-256 in docs/ZOOMNEST.md §14). Do NOT edit; every
+# deviation goes to docs/ZOOMNEST.md §14.
+#
+# Why (docs/ZOOMNEST.md §1): plan v3 of #4 showed that DA3's depth detail follows tokens per object, not pixel
+# sharpness; F1 showed that a pass is self-consistent only at one angular resolution. ZoomNest spends a second,
+# equal-angular-resolution pass on the regions the photographer zoomed on and nests it into the released pass.
+status: frozen
+version: 1
+
+ci_level: 0.95
+bootstrap:
+  n: 4000
+  seed: 0
+  unit: scene                      # cluster bootstrap, paired across arms, stratified by dataset
+
+# ---- protocol "+zoom": the paper's frames (Sec. 6 sampling: <= 100 frames, seed 42) plus virtual telephoto photos
+protocol:
+  input: "zoomnest:+zoom"
+  frame_seed: 42
+  zoom_source_seed: 42             # distinct source frames for the zoomed photos, drawn from the scene's set
+  datasets:
+    eth3d:  {zooms: {2: 2, 5: 2}, selector: oracle}   # {zoom factor: regions per scene}
+    dtu:    {zooms: {2: 2, 5: 2}, selector: texture}  # no per-frame GT depth: image texture selects the region
+    hiroom: {zooms: {2: 3},       selector: oracle}   # originals < 1512 px: 2x only
+  region_side: "1/zoom"            # region = 1/zoom of the source image side (select_regions)
+  render: exact_rotation           # foveated/zoom.py zoom_view + render_zoom (area pre-filter), centred principal point
+  descriptive_selectors: [random]
+
+# ---- method constants (docs/ZOOMNEST.md §3)
+method:
+  zoom_threshold: 1.5              # focal / dominant-lens focal >= 1.5 => zoomed photo
+  roi:
+    percentile: [5, 95]            # robust 3D box of the first-surface level-1 points inside the zoomed frustum
+    margin: 0.10
+    merge_iou: 0.30
+    visibility_min: 0.50           # share of projected ROI points passing the level-1 depth test
+  level2:
+    lambda_primary: 1              # f2 = lambda * f_zoom(504 px)
+    lambda_second: 2               # zoomnest_x2 (fixed sequence, Z3)
+    max_upscale: 2.0               # a view qualifies if native angular resolution >= f2 / max_upscale (v3)
+    min_roi_px: 224                # smaller ROI images are excluded (too few tokens)
+    max_views: 16                  # lambda = 1
+    max_tiles: 32                  # lambda = 2; tiles <= 504 px, overlap 10%
+    tile_overlap: 0.10
+    token_cap: level1              # one level-2 pass per ROI uses at most the level-1 pass's tokens
+    posed: false                   # unposed level-2 pass (its cameras are only used for the block Sim(3))
+  nest:
+    mode: block                    # one Sim(3) level 2 -> level 1 (robust Umeyama over source photos)
+    block_residual_max: 0.10       # median camera-centre residual / ROI radius; above => per-view fallback
+    view_inliers_min: 0.50         # fit_scale_shift inliers below => that view keeps level 1
+  fusion:
+    footprint_ratio: 2.0           # inside the ROI drop level-1 points with footprint > 2 x level-2 footprint
+    blend_band: 0.05               # of the ROI size
+
+arms:
+  paper: released_1x
+  reference: released
+  primary: zoomnest
+  second: zoomnest_x2
+  uniform_control: released_hi     # same total tokens as zoomnest, one uniform resolution (multiple of 14, <= 1008 px)
+  headroom: zoomnest_gtcam
+  ablations: [fuse_only, zoomnest_view, zoomnest_mono, zoomnest_mixed]
+
+metrics:
+  roi_fine: detail_grad_roi        # log-depth gradient error in the ROI, full GT resolution, per-region median scale
+  roi_cd_dtu: local_cd_mm          # DTU: ROI box, per-ROI Sim(3) ICP refinement, mean of accuracy and completeness
+  roi_absrel: abs_rel_roi
+  global: [auc3, auc30, f1_unposed, cd_dtu_unposed]
+
+gates:
+  Z0:                              # construction, Small and Base, required
+    no_zoom_bit_identical: true
+    level1_cameras_identical: {metric: auc30, tolerance: 0.05}   # per scene, every ZoomNest arm vs released
+  Z1:                              # headroom, Small; FAIL => stop
+    {test: zoomnest_gtcam, reference: released, metric: roi_fine, datasets: [eth3d, hiroom], rule: ratio_at_most,
+     threshold: 0.90, ci_level: 0.95}
+  Z2:                              # primary, Small
+    a: {test: zoomnest, reference: released, metric: roi_fine, datasets: [eth3d, hiroom], rule: below_zero,
+        ci_level: 0.975}
+    b: {test: zoomnest, reference: released, metric: roi_cd_dtu, datasets: [dtu], rule: below_zero, ci_level: 0.975}
+    c: {test: zoomnest, reference: released, metric: roi_absrel, datasets: [eth3d, hiroom], rule: at_most,
+        margin: 0.01}
+    d:
+      - {test: zoomnest, reference: released, metric: f1_unposed, datasets: [eth3d, hiroom], rule: at_least,
+         margin: -1.0}
+      - {test: zoomnest, reference: released, metric: cd_dtu_unposed, datasets: [dtu], rule: at_most, margin: 0.10}
+    decision: "ZoomNest adds detail (Small): a PASS, b not FAIL, c and d PASS"
+  Z3:                              # fixed sequence after Z2 PASS
+    {test: zoomnest_x2, reference: zoomnest, metric: roi_fine, datasets: [eth3d, hiroom], rule: below_zero}
+  Z4:                              # fixed sequence after Z2 / Z3: the best passing arm
+    {test: best_passing, reference: released_hi, metric: roi_fine, datasets: [eth3d, hiroom], rule: below_zero}
+  Z5:                              # Base: Z2 a-d with the same rules
+    model: da3-base
+    repeat: Z2
+  claim_every_model: "Z2 decision PASS for Small and Z5 PASS for Base (Large descriptive)"
+
+real_photos:                       # docs/ZOOMNEST.md §8; the user's set (2026-11-30): Fountain_Zoom, 46 iPhone photos
+  set: fountain_zoom               # 24 mm x 34 (IMG_4841-4874), then same-spot pairs 48 mm (2x) / 14 mm (0.5x):
+                                   # (4875, 4876), (4877, 4878), (4879, 4880), (4881, 4882), (4883, 4884), (4885, 4886)
+  holdout: [IMG_4877.jpg, IMG_4883.jpg]          # 2nd and 5th 2x photo in capture order, fixed before any run
+  holdout_partners: [IMG_4878.jpg, IMG_4884.jpg] # their same-spot 0.5x photos, also held out (a crop of the partner
+                                                 # would show the held-out view); every arm runs on the other 42
+  R1:
+    metric: holdout_photometric_error  # 1 - SSIM (grey, 7x7) on the held-out target at 2016 px longest side
+    source: in-set 2x photos (arm's depth and camera) warped into each held-out 2x target
+    target_pose: COLMAP on all 46 photos with EXIF intrinsics fixed, aligned to each arm by Sim(3) on the 42 shared cameras
+    pairs: every (target, source) whose warp covers >= 30% of the target; pixels = intersection of the arms' valid warps
+    rule: "zoomnest < released on >= 75% of the pairs and median delta < 0"
+    models: [da3-small, da3-base]
+  R2: {metric: blind_ab_preference, viewers_min: 3, rule: ">= 2/3 of judgments prefer zoomnest"}
+  R3: {photos_without_overlap: 0, report: level2_fallbacks}
+  descriptive: [colmap_mvs_local_cd, level2_without_real_zoom, da3-large, optional_5x_set]
+
+descriptive:
+  - every ablation arm vs zoomnest and vs released
+  - 2x vs 5x breakdown; random regions
+  - cost: tokens, passes, seconds, peak memory per scene
+  - released_1x vs the paper's Tab. 2 / 3 (DA3-Small, DA3-Base)
+  - DA3-Large on the same protocol (licence CC BY-NC, not parity-checked)

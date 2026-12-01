@@ -149,13 +149,28 @@ def icp_sim3(src, dst, iters: int = 20, max_dist: float = 20.0, tol: float = 1e-
     return s, R, t
 
 
+def _sample(X, n, rng):
+    """At most n rows of X, a seeded uniform sample without replacement (all rows when n is None or len(X) <= n)."""
+    if n is None or len(X) <= n:
+        return X
+    return X[np.sort(rng.choice(len(X), int(n), replace=False))]
+
+
 def local_chamfer(pred, gt, lo, hi, max_dist: float = 20.0, down: float = 0.2, icp_margin: float = 0.10,
-                  icp_iters: int = 20) -> dict:
-    """Local CD of predicted points (already in GT units and frame) inside the box [lo, hi], after a per-region ICP."""
+                  icp_iters: int = 20, icp_points: int | None = 20_000, eval_points: int | None = 200_000,
+                  seed: int = 0) -> dict:
+    """Local CD of predicted points (already in GT units and frame) inside the box [lo, hi], after a per-region ICP.
+
+    Cost (session 2, 2026-12-01): a region holds ~10^6 predicted points a few mm off a GT surface sampled every
+    0.2 mm, so each nearest-neighbour query visits hundreds of GT points; 20 ICP iterations over all of them took
+    1-3 h per DTU scene. ICP therefore uses a seeded sample of `icp_points` predicted points (it only estimates a
+    7-parameter similarity), and accuracy / completeness are the means over seeded samples of `eval_points` points
+    (standard error ~ sd / sqrt(2e5), below 0.01 mm here). None = all points (the definition)."""
     from scipy.spatial import cKDTree
 
     lo, hi = np.asarray(lo, np.float64), np.asarray(hi, np.float64)
     ext = (hi - lo) * icp_margin
+    rng = np.random.default_rng(seed)
 
     def in_box(P, a, b):
         return P[np.all((P >= a) & (P <= b), axis=1)]
@@ -166,12 +181,13 @@ def local_chamfer(pred, gt, lo, hi, max_dist: float = 20.0, down: float = 0.2, i
            "n_gt": int(len(G)), "icp_scale": float("nan")}
     if len(G) < 50 or len(P_wide) < 50:
         return out
-    s, R, t = icp_sim3(P_wide, in_box(np.asarray(gt, np.float64), lo - ext, hi + ext), icp_iters, max_dist)
+    s, R, t = icp_sim3(_sample(P_wide, icp_points, rng), in_box(np.asarray(gt, np.float64), lo - ext, hi + ext),
+                       icp_iters, max_dist)
     P = in_box(s * P_wide @ R.T + t, lo, hi)
     if len(P) < 50:
         return out
-    d_pg, _ = nn_dist(cKDTree(G), P, max_dist)
-    d_gp, _ = nn_dist(cKDTree(P), G, max_dist)
+    d_pg, _ = nn_dist(cKDTree(G), _sample(P, eval_points, rng), max_dist)
+    d_gp, _ = nn_dist(cKDTree(P), _sample(G, eval_points, rng), max_dist)
     acc = float(d_pg[d_pg < max_dist].mean()) if (d_pg < max_dist).any() else float("nan")
     comp = float(d_gp[d_gp < max_dist].mean()) if (d_gp < max_dist).any() else float("nan")
     out.update(acc=acc, comp=comp, local_cd=0.5 * (acc + comp), n_pred=int(len(P)), icp_scale=float(s))

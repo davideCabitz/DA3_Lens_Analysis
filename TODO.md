@@ -127,6 +127,8 @@ Top 3 from the multi-agent study (docs/da3_enhancement_report.md §4–5). Run t
   - [x] session 2, second attempt (2026-11-30 / 12-01): cancelled by Kaggle at 12 h (no output). HiRoom smoke OK; DTU
         local CD took 4-7 h per scene (unbounded KD-tree search). Fixed (ZOOMNEST.md §14 fix 7); notebook: 11 h time
         budget, background scoring, runs by importance, timing.json
+  - [x] session 2, third attempt (2026-12-01): stopped at the 11 h budget in the DTU smoke (region metric 1-3 h per
+        scene; fix 8). Smoke: level-2 arms worse than released on HiRoom and DTU scan1 (also with GT cameras)
   - [!] `11_zoomnest` session 2 again (RESUME_FROM = session-1 output; plans are regenerated identically): smoke, Z1
         (stop on FAIL), Z2-Z4 (Small), Z5 (Base), descriptive; resume until the last cell prints the gates -> send
         summary.md, gates.json; commit zoomnest/results/*

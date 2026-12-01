@@ -428,3 +428,30 @@ them after seeing results):
     - `zoomnest` and `zoomnest_view` are identical, i.e. block nesting fell back to per-view nesting on this scene.
     - DTU scan1 local CD: `released` 2.84 mm, `zoomnest_gtcam` 3.53 mm.
     - One scene decides nothing; Z1 does. If Z1 fails, these are the first things to look at.
+- **2026-12-01, session 2, third attempt: stopped at the 11 h budget and saved; no gate result.**
+  - 105 tests passed; Z0 v2 PASS (Small + Base).
+  - The whole session went into the DTU smoke run. Region metrics took 73 min (`released`), 117 (`zoomnest_gtcam`),
+    121 (`zoomnest`, `zoomnest_x2`) and 200 min (`released_hi`) for one scene, even with fix 7. The remaining cost: a
+    region holds ~10^6 predicted points a few mm off a GT surface sampled every 0.2 mm, so every nearest-neighbour
+    query visits hundreds of GT points, and ICP repeats this up to 20 times per region.
+  - **Fix 8 (estimator, no definition changed).**
+    - ICP uses a seeded sample of 20,000 predicted points; it only estimates a 7-parameter similarity.
+    - Accuracy and completeness are the means over seeded samples of 200,000 points (standard error below 0.01 mm).
+    - Test: `local_chamfer` with samples vs all points.
+  - **Notebook.**
+    - An arm that fails is logged and retried next session; the session goes on.
+    - Z1 is decided only when all four of its runs exist.
+    - Z1 FAIL stops further arms without an error, so the session still saves.
+    - The smoke run is off by default (HiRoom and DTU done).
+  - **Smoke observation (DTU scan1, one scene; not gate data).** Local CD in mm, lower is better:
+
+    | Arm | Local CD (mm) | Notes |
+    |---|---|---|
+    | `released` | 2.84 | |
+    | `released_hi` | 3.15 | |
+    | `zoomnest_gtcam` | 3.53 | |
+    | `zoomnest_x2` | 3.80 | |
+    | `zoomnest` | 3.98 | all 4 ROIs fell back to per-view nesting |
+
+    With the HiRoom smoke scene, both scenes point the same way: the level-2 arms do worse than `released`, even
+    with GT cameras.

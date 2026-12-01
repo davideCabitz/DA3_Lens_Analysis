@@ -372,6 +372,9 @@ def test_local_chamfer_is_small_after_icp_and_large_for_a_wrong_shape():
     flat = np.c_[xy, np.full(len(xy), 600.0)]
     bad = local_chamfer(flat, gt, lo, hi)
     assert good["local_cd"] < 0.3 and bad["local_cd"] > 3 * good["local_cd"]
+    full = local_chamfer(pred, gt, lo, hi, icp_points=None, eval_points=None)    # the definition: every point
+    fast = local_chamfer(pred, gt, lo, hi, icp_points=2000, eval_points=5000)    # seeded samples (speed fix 8)
+    assert abs(fast["local_cd"] - full["local_cd"]) < 0.05 * full["local_cd"] + 0.01
 
 
 def test_bounded_nearest_neighbours_and_voxel_keys_change_no_value_used():

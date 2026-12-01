@@ -2068,7 +2068,7 @@ STOP_H = 11.0      # Kaggle cancels a session at 12 h, or when the weekly GPU qu
                    # Past STOP_H (hours from here) nothing new starts and a running step is stopped, so the save cell
                    # always runs. Set it to min(11, GPU quota left - 0.5); resume with RESUME_FROM
 DATASETS = ["hiroom", "dtu", "eth3d"]     # the +zoom datasets (paper Tab. 2 / 3)
-RUN = {"tests": True, "parity": True, "data": True, "inspect": False, "protocol": True, "smoke": True,
+RUN = {"tests": True, "parity": True, "data": True, "inspect": False, "protocol": True, "smoke": False,
        "z1": True, "z2": True, "z5": True, "descriptive": True, "analyse": True}
 MAX_SCENES = 0                            # 0 = all scenes (the gates need every scene)
 RESUME_FROM = ""                          # output root of an earlier session (Add Input > Your Work > "Copy path")
@@ -2209,10 +2209,11 @@ for d in DATASETS:
         ne = sum(len(s["eval"]) for s in pl["scenes"].values())
         print(f"{d}: protocol v{pl.get('protocol_version', 1)}, {len(pl['scenes'])} scenes, {nz} zoomed photos, "
               f"{ne} evaluation regions, skipped: {len(pl['skipped'])}")'''),
-    md("""### 1b · Smoke run: every arm, every step, on the first scene of each dataset (~30 min)
-Inference, harness scoring, ROI metrics, cleanup, exactly as below but on one scene per dataset, in `zoomnest/smoke`
-(the gates never read it). It catches a crash in minutes instead of hours into the run, and stops the notebook if an
-arm produces no ROI metric. Send the printed table if anything looks wrong."""),
+    md("""### 1b · Smoke run (off: `RUN["smoke"]`), then the run machinery
+The smoke run (every arm and step on one scene per dataset, in `zoomnest/smoke`, never read by the gates) did its job
+on HiRoom and DTU (2026-12-01): it found the slow DTU metric. It is off now: an arm that fails is logged and skipped
+(retried next session), so one crash no longer ends a session. This cell defines the run machinery: time budget,
+inference pairs on the GPUs with scoring in the background, the job lists in priority order."""),
     code('''from da3.enhancements.zoomnest import ZoomNestSpec
 
 def tag_for(m, d, arm, smoke=False):
@@ -2238,6 +2239,9 @@ def bench_cmd(py, m, d, arm, modes, extra, smoke=False):
 import threading
 
 POST = {"thread": None, "error": None}    # the background scoring of the last inference pair
+FAILED = []                               # (tag, reason): an arm that fails is skipped (retried next session), the
+                                          # session goes on; listed at the end
+Z1_FAIL = False                           # set by part 2: the pre-registered stop, no further arm runs
 
 def pair_estimate_s(datasets):
     """Expected inference + scoring time of one arm pair on these datasets (slowest finished pair, any session) x 1.25."""
@@ -2253,12 +2257,19 @@ def _post(items, rec, smoke, workers):
         t0 = time.time()
         for m, d, arm, t in items:
             t1 = time.time()
-            sh(bench_cmd(SCORER, m, d, arm, arm_modes(arm, smoke), ["--eval-only", "--fusion-workers", str(workers)],
-                         smoke), f"{LOGS}/{t}__score.log", quiet=True)
-            t2 = time.time()
-            sh(["python", "scripts/zoomnest_eval.py", "views", *HARNESS, "--tag", t, "--plan", f"{OUT}/plan_{d}.json",
-                "--weights", f"official:{m}", *(zip_arg if d == "eth3d" else []), "--out", views_path(t)],
-               f"{LOGS}/{t}__views.log", quiet=True)
+            try:
+                sh(bench_cmd(SCORER, m, d, arm, arm_modes(arm, smoke), ["--eval-only", "--fusion-workers", str(workers)],
+                             smoke), f"{LOGS}/{t}__score.log", quiet=True)
+                t2 = time.time()
+                sh(["python", "scripts/zoomnest_eval.py", "views", *HARNESS, "--tag", t, "--plan", f"{OUT}/plan_{d}.json",
+                    "--weights", f"official:{m}", *(zip_arg if d == "eth3d" else []), "--out", views_path(t)],
+                   f"{LOGS}/{t}__views.log", quiet=True)
+            except OutOfTime:
+                raise
+            except Exception as e:                 # this arm only: logged, retried next session
+                FAILED.append((t, f"scoring / ROI metrics: {e}"))
+                print(f"  FAILED: {t}: {e}", flush=True)
+                continue
             rec["score_s"][t], rec["views_s"][t] = round(t2 - t1), round(time.time() - t2)
             if not KEEP_EXPORTS:
                 shutil.rmtree(f"{WORK}/workspace/evaluation/{t}", ignore_errors=True)
@@ -2271,7 +2282,8 @@ def _post(items, rec, smoke, workers):
         POST["error"] = e
 
 def wait_post():
-    """Wait for the background scoring; a failure stops the notebook, the time budget only ends the session's work."""
+    """Wait for the background scoring. The time budget ends the session's work; an arm's failure was already
+    logged in FAILED; anything else (a bug of the notebook itself) stops the notebook."""
     global OUT_OF_TIME
     if POST["thread"] is not None:
         POST["thread"].join()
@@ -2288,6 +2300,9 @@ def run_jobs(jobs, smoke=False):
     scoring + ROI metrics then run in the background while the next pair infers. Finished arms (views_*.json) are
     skipped. Respects the time budget. Call wait_post() before reading results."""
     global OUT_OF_TIME
+    if Z1_FAIL and not smoke:
+        print("not run (Z1 FAIL, pre-registered stop):", len(jobs), "arms")
+        return
     todo = []
     for m, d, a in jobs:
         if is_done(views_path(tag_for(m, d, a, smoke))):
@@ -2324,7 +2339,10 @@ def run_jobs(jobs, smoke=False):
             OUT_OF_TIME = True
             print(f"TIME BUDGET reached during inference of {[x[3] for x in procs]}: they run again next session")
             return
-        assert not failed, f"inference failed for {failed}: see {LOGS}/<tag>__infer.log"
+        FAILED.extend((t, f"inference: see {LOGS}/{t}__infer.log") for t in failed)
+        procs = [x for x in procs if x[3] not in failed]
+        if not procs:
+            continue
         rec = {"tags": [x[3] for x in procs], "datasets": [x[1] for x in procs], "smoke": smoke,
                "inference_s": round(time.time() - t0), "score_s": {}, "views_s": {}}
         print(f"  inferred in {rec['inference_s'] / 60:.1f} min: {rec['tags']} (session {hours():.2f} h of {STOP_H})",
@@ -2389,12 +2407,15 @@ cleanup while the next pair infers."""),
     code('''if RUN["z1"]:
     run_jobs(JOBS["z1"])
     wait_post()
-    if OUT_OF_TIME:
-        print("Z1 not decided in this session (time budget): resume")
+    missing = [tag_for(m, d, a) for m, d, a in JOBS["z1"] if not is_done(views_path(tag_for(m, d, a)))]
+    if missing:
+        print("Z1 not decided in this session, runs missing:", missing, "- resume")
     else:
         z1 = analyse().get("da3-small", {}).get("Z1")
         print("Z1 (headroom):", z1)
-        assert z1 != "FAIL", "Z1 FAIL: the pre-registered stop rule ends #5 here (ZOOMNEST.md §7). Send zoomnest/summary.md."'''),
+        if z1 == "FAIL":      # the pre-registered stop: no further arm runs; the session still saves its output
+            Z1_FAIL = True
+            print("Z1 FAIL: the pre-registered stop rule ends #5 here (ZOOMNEST.md §7). Send zoomnest/summary.md.")'''),
     md("""### 3 · Z2–Z4 (DA3-Small): `released`, `zoomnest`, then `zoomnest_x2`, `released_hi`
 Z2 (primary): `zoomnest` vs `released`: fine-structure error (ETH3D + HiRoom), DTU local Chamfer, ROI AbsRel, and the
 paper's F1 / DTU CD (non-inferiority). Z3 (`zoomnest_x2`) and Z4 (vs `released_hi`, same tokens, uniform) only in fixed
@@ -2416,7 +2437,13 @@ wait_post()
 expected = [j for k, jobs in JOBS.items() if RUN[k] for j in jobs]
 left = [tag_for(m, d, a) for m, d, a in expected if not is_done(views_path(tag_for(m, d, a)))]
 print(f"session time {hours():.2f} h; arms still to run: {len(left)}", *left, sep="\\n  ")
-if OUT_OF_TIME or left:
+for t, why in FAILED:
+    print("FAILED (retried next session):", t, "-", why)
+if Z1_FAIL:
+    print("Z1 FAIL: #5 ends here as pre-registered (no further arm runs). The Z1 analysis:")
+    if os.path.exists(f"{OUT}/summary.md"):
+        display(Markdown(open(f"{OUT}/summary.md").read()))
+elif OUT_OF_TIME or left:
     print("NOT FINISHED: the gates are decided only on complete runs. Save Version finishes this session; then attach its "
           "output, set RESUME_FROM to it and Run All again (finished arms are skipped).")
 elif RUN["analyse"]:

@@ -18,12 +18,17 @@ import numpy as np
 from .geometry import depth_along_rays, footprint, pixel_grid, unproject
 
 
-def depth_at_pixels(pts, z1, K1, w2c1, rois, l2, blend_band: float = 0.05) -> np.ndarray:
+def depth_at_pixels(pts, z1, K1, w2c1, rois, l2, blend_band: float = 0.05, info: dict | None = None) -> np.ndarray:
     """The frame's ZoomNest depth at continuous pixels `pts` (P, 2) of its level-1 frame, given its level-1 depth
     z1 (P,) there: inside an ROI, the frame's own level-2 views (read along its rays) replace it, blended over a
-    band at the ROI border. The single rule behind the export (`frame_depth`) and the evaluation at GT resolution."""
+    band at the ROI border. The single rule behind the export (`frame_depth`) and the evaluation at GT resolution.
+    info (diagnostic, the output is unchanged): filled with "w" (P,) the level-2 weight of each pixel (0 = level 1
+    kept, 1 = replaced, between = blend band) and "tile" (P,) the index in `l2` of the view it was read from (-1)."""
     z1 = np.asarray(z1, np.float64)
     out = z1.copy()
+    if info is not None:
+        info["w"] = np.zeros(len(z1))
+        info["tile"] = np.full(len(z1), -1, np.int64)
     if not l2:
         return out
     ok1 = np.isfinite(z1) & (z1 > 0)
@@ -41,16 +46,23 @@ def depth_at_pixels(pts, z1, K1, w2c1, rois, l2, blend_band: float = 0.05) -> np
             continue
         idx = np.flatnonzero(inside)
         z2 = np.full(len(idx), np.nan)
-        for e in [e for e in l2 if e[0] == ri]:
+        src = np.full(len(idx), -1, np.int64)
+        for k, e in enumerate(l2):
+            if e[0] != ri:
+                continue
             dv = np.where(e[4], e[1], 0.0) if e[4] is not None else e[1]
             z = depth_along_rays(dv, e[2], e[3], K1, w2c1, pts[idx])
             fill = np.isnan(z2) & np.isfinite(z)
             z2[fill] = z[fill]
+            src[fill] = k
         ok = np.isfinite(z2)
         if not ok.any():
             continue
         w = np.clip(roi.depth_inside(X[idx[ok]]) / max(blend_band, 1e-9), 0.0, 1.0)
         out[idx[ok]] = w * z2[ok] + (1.0 - w) * out[idx[ok]]
+        if info is not None:
+            info["w"][idx[ok]] = w
+            info["tile"][idx[ok]] = src[ok]
     return out
 
 

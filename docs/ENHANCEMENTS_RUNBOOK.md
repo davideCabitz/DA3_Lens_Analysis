@@ -308,16 +308,23 @@ Plan, arms, gates, real-photo criteria: [ZOOMNEST.md](ZOOMNEST.md). The constant
      - the plans as protocol v2 (generated once, then never again);
      - part 1b: a smoke run, every arm and every step on the first scene of each dataset (`zoomnest/smoke`, ~30 min,
        never read by the gates). It stops the notebook on a crash or a missing ROI metric; send its output then;
-     - part 2: Z1 on ETH3D + HiRoom. **Z1 FAIL stops the notebook**, as pre-registered;
+     - part 2: Z1 on ETH3D + HiRoom. **Z1 FAIL stops every further gate arm**, as pre-registered (the session goes on
+       to part 4c and saves);
      - part 3: every DA3-Small arm on ETH3D / HiRoom / DTU;
      - part 4: DA3-Base `released` + `zoomnest`;
+     - part 4c: the post-hoc diagnostic (ZOOMNEST.md §14, 2026-12-02): `zoomnest_gtcam` again on HiRoom + ETH3D
+       under its own tag, `views --diag`, then `diagnose` -> `zoomnest/diag/diagnostic.md`. It also runs after a Z1
+       FAIL; no gate reads it;
      - part 5: the gates.
+   - **Another account** (e.g. a project partner with their own GPU quota): they import the notebook from the repo,
+     attach the latest output (Notebook Output Files of a shared notebook, or the zip uploaded as a private Dataset),
+     set `RESUME_FROM` to it, and run with Save Version -> Save & Run All (Commit).
    - **Time:** more than one Kaggle session (12 h each). The notebook stops itself at 11 h (`STOP_H`), because Kaggle
      keeps no output from a session it cancels at 12 h. It ends with "NOT FINISHED" and saves normally. Then attach
      that version's output, set `RESUME_FROM` to it and Run All again; finished arms (`views_*.json`) are skipped.
      Repeat until the last cell prints the gates. Arms run by importance: Z1, Z2-Z4, Z5, then the descriptive arms.
-   - **Send:** `zoomnest/summary.md` and `zoomnest/gates.json`. Copy `zoomnest/results/*` into
-     `experiments/results/` and commit.
+   - **Send:** `zoomnest/summary.md`, `zoomnest/gates.json`, `zoomnest/diag/diagnostic.md` and `zoomnest/timing.json`.
+     Copy `zoomnest/results/*` into `experiments/results/` and commit.
 4. **Later:** the Fountain_Zoom photo demo (R1–R4) arrives with the next version of the notebook.
 
 ## 4. Save the results (needed for 09)

@@ -455,3 +455,45 @@ them after seeing results):
 
     With the HiRoom smoke scene, both scenes point the same way: the level-2 arms do worse than `released`, even
     with GT cameras.
+- **2026-12-01 to 12-02, session 2, fourth attempt (resumed from the third): Z1 not decided; its HiRoom half is complete.**
+  - 105 tests passed; Z0 v2 PASS (kept from the resume).
+  - Done: HiRoom `released` and `zoomnest_gtcam` (30 scenes), ETH3D `zoomnest_gtcam` (11 scenes).
+  - Missing: ETH3D `released`. Its harness scoring stopped at the start of the reconstruction fusion, with no
+    traceback, while two HiRoom inferences ran next to it with 2 fusion workers. Most likely out of RAM. Its ROI
+    metrics never ran, because they ran only after the scoring.
+  - Times:
+    - inference per pair: ETH3D 8.6 min, HiRoom 14 min;
+    - ROI metrics: 24 min (ETH3D `zoomnest_gtcam`), 3-7 min (HiRoom);
+    - HiRoom `released` reconstruction scoring: 35 min with 1 worker.
+  - **HiRoom alone (descriptive; the Z1 decision needs ETH3D too):**
+    - `zoomnest_gtcam` / `released` fine-structure error ratio 1.15, 95% scene-bootstrap CI [1.07, 1.24];
+    - worse in 28 of 30 scenes;
+    - ROI AbsRel 0.050 → 0.079.
+  - **HiRoom by (region, frame) pair:**
+    - Frames with no level-2 view of their own: identical to `released` (ratio 1.000000). The replacement leaks
+      nowhere else.
+    - Frames whose depth level 2 replaced, in block-nested ROIs: gradient error +41%, worse in 96% of 84 pairs.
+    - The same in per-view-nested ROIs: +20%, worse in 88% of 190 pairs.
+    - Pairs were matched to their ROI's nesting only where the ROI index was unambiguous.
+  - For Z1 not to FAIL, ETH3D would have to show the opposite of HiRoom: about 60% less error (ETH3D `released` at
+    least 2.5× `zoomnest_gtcam`). HiRoom shows +15%.
+  - **Fix 9 (notebook only).**
+    - An ETH3D scoring gets 1 fusion worker whenever an inference may run next to it.
+    - The ROI metrics (the only thing the gates read) run even if the harness scoring fails.
+    - An arm counts as finished only when both exist, so a failed scoring is retried next session.
+  - **Post-hoc diagnostic (defined 2026-12-02, after seeing HiRoom; descriptive, no gate, changes no arm).**
+    - Question: why does the level-2 replacement lose detail even with perfect level-1 cameras?
+    - How: `zoomnest_gtcam` runs again on HiRoom and ETH3D under its own tag (folder `zoomnest/diag`, never read by
+      the gates). `views --diag` adds, on the same pixels:
+      1. level 1 vs the arm in the replaced frames (level 1 must equal `released`: a sanity check);
+      2. the arm with every level-2 view read through its exact virtual camera. Block nesting otherwise reads
+         through DA3's own level-2 camera; this tests whether that camera is the cost;
+      3. each level-2 view on its own grid, before any transfer, vs level 1 read along the same rays: does the
+         second pass itself carry more detail?
+      4. the frames' neighbour pairs split into untouched / inside one level-2 view / across two views (seams) /
+         blend band, with each class's contribution to the total difference.
+    - `zoomnest_eval.py diagnose` pools them into `diag/diagnostic.md`.
+    - It runs after a Z1 FAIL too: it explains the result and does not change it. A variant it suggests (for
+      example exact level-2 cameras) would be a new enhancement with its own pre-registration, never a rescue of #5.
+    - Tests: 5 new (the labels change no output, the classes sum to the total, exact cameras, own-grid score,
+      pooling).

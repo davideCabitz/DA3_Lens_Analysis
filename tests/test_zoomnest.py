@@ -397,6 +397,144 @@ def test_bounded_nearest_neighbours_and_voxel_keys_change_no_value_used():
     assert np.array_equal(voxel_down(P, 0.3), P[np.sort(idx)])
 
 
+# ----------------------------------------------------------------------------- post-hoc diagnostic (2026-12-02)
+def _tilted_frame():
+    """One frame looking at a tilted plane, its exact depth, a level-1 depth with a 5% ripple, an ROI box around the
+    centre and one exact level-2 view (2x angular resolution) of the frame."""
+    hw, K, T = (60, 80), _K(100.0, 60, 80), np.eye(4)
+    n = np.array([0.2, 0.1, 1.0]) / np.linalg.norm([0.2, 0.1, 1.0])
+    true = _plane_depth(K, T, hw, n=n)
+    xx = np.mgrid[0:hw[0], 0:hw[1]][1]
+    level1 = true * (1.0 + 0.05 * np.sin(xx / 1.5))
+    X, _ = unproject(true, K, T)
+    c = np.median(X, 0)
+    roi = ROI(R=np.eye(3), t=np.zeros(3), lo=c - [0.8, 0.6, 1.0], hi=c + [0.8, 0.6, 1.0], points=X, zoomed=[9], zoom=2.0)
+    zv = fixed_focal_view(K, (40.0, 30.0), 200.0, (56, 56))
+    w2c_v = zoom_w2c(T, zv.R_v)
+    return hw, K, T, n, true, level1, roi, zv, w2c_v
+
+
+def test_depth_at_pixels_info_labels_pixels_and_changes_nothing():
+    from da3.enhancements.zoomnest.fusion import depth_at_pixels
+
+    hw, K, T, n, true, level1, roi, zv, w2c_v = _tilted_frame()
+    l2 = [(0, _plane_depth(zv.K, w2c_v, zv.hw, n=n), zv.K, w2c_v, None, 0)]
+    pts, (r, c) = pixel_grid(hw)
+    info = {}
+    a = depth_at_pixels(pts, level1[r, c], K, T, [roi], l2, 0.05)
+    b = depth_at_pixels(pts, level1[r, c], K, T, [roi], l2, 0.05, info=info)
+    assert np.array_equal(a, b)
+    X, _ = unproject(level1, K, T)
+    out = ~roi.contains(X, margin=0.02)                       # clearly outside (no rounding at the box faces)
+    assert out.any() and np.all(info["w"][out] == 0) and np.all(info["tile"][out] == -1)
+    full = info["w"] >= 1.0
+    assert full.sum() > 100 and np.all(info["tile"][full] == 0) and ((info["w"] > 0) & (info["w"] < 1)).any()
+
+
+def test_grad_error_classes_split_the_total_error():
+    from da3.enhancements.zoomnest.metrics import GRAD_CLASSES, detail_on_grid, grad_error_classes
+
+    yy, xx = np.mgrid[0:64, 0:64]
+    gt = 4.0 + 0.3 * np.sin(xx / 5.0) + 0.2 * np.cos(yy / 7.0)
+    ref = gt * (1.0 + 0.03 * np.sin(xx / 1.3))                 # level 1: rippled
+    w = np.zeros_like(gt)
+    w[8:56, 8:56] = 0.5                                        # blend band
+    w[12:52, 12:52] = 1.0                                      # replaced
+    tile = np.where(w > 0, np.where(xx < 32, 0, 1), -1)        # two level-2 views, seam at column 32
+    pred = np.where(w >= 1, gt * np.where(xx < 32, 1.0, 1.1), ref)   # exact views, the second one 10% off in scale
+    mask = np.ones_like(gt, bool)
+    cl = grad_error_classes(pred, ref, gt, mask, w, tile)
+    N = sum(cl[c]["n"] for c in GRAD_CLASSES)
+    assert N == 2 * 64 * 63
+    assert np.isclose(sum(cl[c]["pred_sum"] for c in GRAD_CLASSES) / N, detail_on_grid(pred, gt, mask)["grad"])
+    assert np.isclose(sum(cl[c]["ref_sum"] for c in GRAD_CLASSES) / N, detail_on_grid(ref, gt, mask)["grad"])
+    assert np.isclose(cl["level1"]["pred_sum"], cl["level1"]["ref_sum"])          # untouched pixels: no change
+    assert cl["seam"]["n"] == 40 and cl["seam"]["pred_sum"] / 40 > 0.09            # one step of log(1.1) per row
+    assert cl["level2"]["pred_sum"] < 1e-9 and cl["level2"]["ref_sum"] > 0          # exact inside each view
+
+
+def test_pair_diagnostic_separates_the_level2_camera_from_the_depth():
+    from da3.enhancements.zoomnest.metrics import l2_entries_from_meta, pair_diagnostic, predicted_depth_at
+
+    hw, K, T, n, true, level1, roi, zv, w2c_v = _tilted_frame()
+    d2 = _plane_depth(zv.K, w2c_v, zv.hw, n=n)                 # an exact level-2 depth
+    K_bad = zv.K.copy()
+    K_bad[0, 0] *= 1.3                                         # read through a camera with a 30% wrong focal
+    K_bad[1, 1] *= 1.3
+    meta = {"l2_src": np.array([0]), "l2_ok": np.array([True]), "l2_roi": np.array([0]), "l2_depth": d2[None],
+            "l2_K": K_bad[None], "l2_w2c": w2c_v[None], "l2_valid": np.ones((1, *zv.hw), bool),
+            "l2_K_true": zv.K[None], "l2_R_v": zv.R_v[None], "w2c1": T[None]}
+    bad, exact = l2_entries_from_meta(meta), l2_entries_from_meta(meta, exact=True)
+    assert np.allclose(bad[0][2], K_bad) and np.allclose(exact[0][2], zv.K) and np.allclose(exact[0][3], w2c_v)
+    X, (r, c) = unproject(true, K, T)
+    mask = np.zeros(hw, bool)
+    mask[r, c] = roi.contains(X)
+
+    def arm(pts, info):
+        return predicted_depth_at(pts, 0, hw, level1, K, T, [roi], bad, 0.05, info=info)
+
+    d = pair_diagnostic(true, mask, arm, lambda pts: predicted_depth_at(pts, 0, hw, level1),
+                        lambda pts: predicted_depth_at(pts, 0, hw, level1, K, T, [roi], exact, 0.05))
+    from da3.enhancements.zoomnest.metrics import region_frame_metrics
+    arm_m = region_frame_metrics(true, mask, lambda pts: arm(pts, {}))
+    assert d["share"]["level2"] > 0.3
+    assert d["exactcam"]["grad"] < 0.5 * d["l1"]["grad"]                  # exact level 2 removes the ripple
+    assert d["exactcam"]["grad"] < arm_m["grad"]                          # the wrong focal costs detail
+    assert d["classes"]["level2"]["pred_sum"] < d["classes"]["level2"]["ref_sum"]
+
+
+def test_own_grid_tile_scores_the_level2_view_on_its_pixels():
+    from da3.enhancements.zoomnest.metrics import own_grid_tile
+
+    hw, K1, T, n, _, _, roi, _, _ = _tilted_frame()
+    hw_full = (120, 160)
+    K_full = np.diag([2.0, 2.0, 1.0]) @ K1                     # the photo at 2x the level-1 grid
+    gt_full = _plane_depth(K_full, T, hw_full, n=n)
+    xx = np.mgrid[0:hw[0], 0:hw[1]][1]
+    level1 = _plane_depth(K1, T, hw, n=n) * (1.0 + 0.05 * np.sin(xx / 1.5))
+    zv = fixed_focal_view(K_full, (80.0, 60.0), 200.0, (56, 56))
+    w2c_v = zoom_w2c(T, zv.R_v)
+    d2 = _plane_depth(zv.K, w2c_v, zv.hw, n=n)
+    o = own_grid_tile(d2, np.ones(zv.hw, bool), zv.K, zv.R_v, level1, K1, T, gt_full, K_full, hw_full, roi, border=4)
+    assert o["n"] > 500
+    assert o["l2"]["abs_rel"] < 5e-3 and o["l2"]["grad"] < 0.3 * o["l1"]["grad"]
+    assert o["l2_inner"]["n"] < o["l2"]["n"]
+
+
+def test_diagnose_pools_frames_classes_and_views(tmp_path):
+    import argparse
+    import importlib.util
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location("zoomnest_eval", repo / "scripts" / "zoomnest_eval.py")
+    ze = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ze)
+    cls = {"level1": {"n": 60, "pred_sum": 6.0, "ref_sum": 6.0}, "border": {"n": 10, "pred_sum": 3.0, "ref_sum": 1.0},
+           "level2": {"n": 25, "pred_sum": 2.0, "ref_sum": 2.5}, "seam": {"n": 5, "pred_sum": 2.0, "ref_sum": 0.5}}
+    for data, nsc in (("hiroom", 4), ("eth3d", 3)):
+        rows = []
+        for i in range(nsc):
+            g = 0.01 * (i + 1)
+            pairs = [{"grad": 1.2 * g, "abs_rel": 0.06, "own_level2": True,
+                      "diag": {"l1": {"grad": g, "abs_rel": 0.05}, "exactcam": {"grad": 1.1 * g}, "classes": cls,
+                               "share": {"level2": 0.5, "blend": 0.1, "level1": 0.4}}},
+                     {"grad": g, "abs_rel": 0.05, "own_level2": False}]
+            tiles = [{"nest": "block", "f_ratio": 0.8, "l2": {"grad": 0.9 * g}, "l1": {"grad": g},
+                      "l2_inner": {"grad": 0.8 * g}, "l1_inner": {"grad": g}}]
+            rows.append({"data": data, "scene": f"s{i}", "pairs": pairs, "diag_tiles": tiles})
+        (tmp_path / f"views_{data}.json").write_text(json.dumps(
+            {"weights": "official:da3-small", "arm": "zoomnest_gtcam", "dataset": data, "rows": rows}))
+    ze.cmd_diagnose(argparse.Namespace(out_dir=str(tmp_path), config=str(repo / "configs" / "zoomnest_analysis.yaml")))
+    out = json.loads((tmp_path / "diagnostic.json").read_text())["da3-small/zoomnest_gtcam"]["all"]
+    assert np.isclose(out["frames"]["ratio"], 1.2) and np.allclose(out["frames"]["ci"], 1.2)
+    assert np.isclose(out["exactcam"]["ratio"], 1.1) and np.isclose(out["own_grid"]["ratio"], 0.9)
+    assert np.isclose(out["own_grid_inner"]["ratio"], 0.8) and out["pairs_better"] == [0, 7]
+    assert np.isclose(sum(v["contribution"] for v in out["classes"].values()), (13.0 - 10.0) / 100)
+    assert np.isclose(out["classes"]["seam"]["arm"], 0.4) and np.isclose(out["f_ratio_block"][1], 0.8)
+    assert (tmp_path / "diagnostic.md").exists()
+
+
 def test_analysis_decisions_are_three_way():
     import importlib.util
     from pathlib import Path

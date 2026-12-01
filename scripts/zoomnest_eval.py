@@ -427,8 +427,9 @@ def cmd_views(args):
     from da3.enhancements.zoomnest.adapter import META_FILE
     from da3.enhancements.zoomnest.fusion import fused_points
     from da3.enhancements.zoomnest.geometry import to44, unproject
-    from da3.enhancements.zoomnest.metrics import (l2_entries_from_meta, local_chamfer, predicted_depth_at,
-                                                   region_frame_metrics, rois_from_meta)
+    from da3.enhancements.zoomnest.metrics import (l2_entries_from_meta, local_chamfer, own_grid_tile,
+                                                   pair_diagnostic, predicted_depth_at, region_frame_metrics,
+                                                   rois_from_meta)
     from da3.enhancements.zoomnest.protocol import footprint_mask
     from da3.eval.harness import evaluation_dir, load_scene_exports, unposed_scenes
     from da3.eval.metrics import align_sim3_ransac, pose_metrics
@@ -490,8 +491,40 @@ def cmd_views(args):
                     else:
                         fn = (lambda pts, j=j, g=g: predicted_depth_at(pts, j, g.shape, res["depth"][j]))
                     m = region_frame_metrics(g, mask, fn)
-                    pairs.append({"zoom_id": ev["zoom_id"], "zoom": zoom_of.get(ev["zoom_id"]), "frame": j,
-                                  "own_level2": bool(own), **m})
+                    pair = {"zoom_id": ev["zoom_id"], "zoom": zoom_of.get(ev["zoom_id"]), "frame": j,
+                            "own_level2": bool(own), **m}
+                    if args.diag and own:      # post-hoc diagnostic (ZOOMNEST.md §14), descriptive
+                        own_x = l2_entries_from_meta(meta, src=j, exact=True)
+                        args_l2 = (meta["K1"][j], meta["w2c1"][j], rois)
+                        pair["diag"] = pair_diagnostic(
+                            g, mask,
+                            lambda pts, info, j=j, own=own, g=g, a=args_l2: predicted_depth_at(
+                                pts, j, g.shape, meta["depth1"][j], *a, own, spec.blend_band, info=info),
+                            lambda pts, j=j, g=g: predicted_depth_at(pts, j, g.shape, meta["depth1"][j]),
+                            lambda pts, j=j, own_x=own_x, g=g, a=args_l2: predicted_depth_at(
+                                pts, j, g.shape, meta["depth1"][j], *a, own_x, spec.blend_band))
+                    pairs.append(pair)
+            if args.diag and is_l2 and "l2_src" in meta:
+                # each level-2 view on its own grid, before any transfer into a frame (frames' views only: a zoomed
+                # photo has no GT map of its own)
+                n_exp, nest_of = int(meta["n_export"]), [r.get("nest", "") for r in info.get("rois", [])]
+                tiles = []
+                ks = [k for k in range(len(meta["l2_src"])) if bool(meta["l2_ok"][k]) and int(meta["l2_src"][k]) < n_exp]
+                for s in sorted({int(meta["l2_src"][k]) for k in ks}):
+                    gs = cache[s] if s in cache else read(sc["image_files"][s])     # not cached: one source at a time
+                    if gs is None:
+                        continue
+                    for k in [k for k in ks if int(meta["l2_src"][k]) == s]:
+                        ri = int(meta["l2_roi"][k])
+                        d = own_grid_tile(meta["l2_depth"][k], meta["l2_valid"][k], meta["l2_K_true"][k],
+                                          meta["l2_R_v"][k], meta["depth1"][s], meta["K1"][s], meta["w2c1"][s], gs,
+                                          meta["K_full"][s], meta["hw_full"][s], rois[ri])
+                        tiles.append({"roi": ri, "src": s, "tile": int(meta["l2_tile"][k]),
+                                      "nest": nest_of[ri] if ri < len(nest_of) else "",
+                                      "f_ratio": float(meta["l2_K"][k][0, 0] / meta["l2_K_true"][k][0, 0]),
+                                      "upscale": float(meta["l2_upscale"][k]), **d})
+                    del gs
+                row["diag_tiles"] = tiles
             row["pairs"] = pairs
             row["roi_fine"] = _finite_mean([p["grad"] for p in pairs])
             row["roi_absrel"] = _finite_mean([p["abs_rel"] for p in pairs])
@@ -534,6 +567,14 @@ def cmd_views(args):
         row["views_s"] = round(time.time() - t_scene, 1)
         print(f"[views] {args.tag} {data}/{scene}: " + ", ".join(shown) + f", nest={row['nest']}, "
               f"fallbacks={row['fallbacks']}, {row['views_s']:.0f} s", flush=True)
+        dp = [p for p in row.get("pairs", []) if "l1" in p.get("diag", {})]
+        if dp or row.get("diag_tiles"):
+            tl = row.get("diag_tiles", [])
+            print(f"[diag]  frames with level 2: arm {_finite_mean([p['grad'] for p in dp]):.4g} vs level 1 "
+                  f"{_finite_mean([p['diag']['l1']['grad'] for p in dp]):.4g} (exact cameras "
+                  f"{_finite_mean([p['diag'].get('exactcam', {}).get('grad', np.nan) for p in dp]):.4g}); "
+                  f"level-2 views on their own grid: {_finite_mean([t['l2']['grad'] for t in tl]):.4g} vs level 1 "
+                  f"{_finite_mean([t['l1']['grad'] for t in tl]):.4g} ({len(tl)} views)", flush=True)
     if spec_text is None:
         raise SystemExit(f"no ZoomNest exports for tag {args.tag} in {work_dir}")
     jdump({"tag": args.tag, "weights": args.weights, "dataset": data, "spec": spec_text,
@@ -700,6 +741,132 @@ def cmd_analyse(args):
     print("\n".join(md))
 
 
+# ============================================================================= diagnose (CPU): post-hoc, descriptive
+def cmd_diagnose(args):
+    """Where the level-2 replacement gains or loses fine structure (views_*.json written with --diag). Descriptive:
+    defined after the HiRoom runs of Z1 (ZOOMNEST.md §14), no gate reads it."""
+    from da3.enhancements.zoomnest.metrics import GRAD_CLASSES
+
+    cfg, _ = load_config(args.config)
+    n_boot, seed = int(cfg["bootstrap"]["n"]), int(cfg["bootstrap"]["seed"])
+    groups = defaultdict(list)                        # (model, arm) -> [(dataset, row)]
+    for p in sorted(Path(args.out_dir).glob("views_*.json")):
+        v = json.load(open(p))
+        for r in v["rows"]:
+            if "pairs" in r:
+                groups[(v["weights"].split(":", 1)[-1], v["arm"])].append((v["dataset"], r))
+
+    def boot_ratio(t, r):
+        est, lo, hi, n = _boot(t, r, list(t), lambda a, b: float(np.sum(a) / np.sum(b)), n_boot, seed, 0.95)
+        return {"ratio": est, "ci": [lo, hi], "n_scenes": n}
+
+    def txt(b):
+        return f"{b['ratio']:.3f} [{b['ci'][0]:.3f}, {b['ci'][1]:.3f}]" if np.isfinite(b["ratio"]) else "-"
+
+    def fin(x):
+        return isinstance(x, (int, float)) and np.isfinite(x)
+
+    md = ["# ZoomNest · post-hoc diagnostic (descriptive, no gate)", "",
+          "Defined 2026-12-02 after the HiRoom runs of gate Z1 (docs/ZOOMNEST.md §14). Error = log-depth gradient error "
+          "(the gates' fine-structure metric). Ratio < 1: the level-2 depth has less error than level 1 on the SAME "
+          "pixels. Scene-bootstrap 95% CIs, stratified by dataset.", "",
+          "- **frames**: the (region, frame) pairs whose frame level 2 replaced, at GT resolution (what Z1 scores);",
+          "- **exact cameras**: the same, every level-2 view read through its exact virtual camera (block nesting "
+          "otherwise uses DA3's own level-2 camera);",
+          "- **own grid**: each level-2 view on its own pixels before any transfer, vs level 1 read along the same rays;",
+          "- **classes**: the frames' gradient pairs by what the arm did to the two pixels (level1 = untouched, level2 = "
+          "both from one level-2 view, seam = from two views, border = blend band / level-1 next to level-2); "
+          "contribution = share x (arm - level 1), summing to the total difference.", ""]
+    res = {}
+    for (m, arm), items in sorted(groups.items()):
+        res[f"{m}/{arm}"] = out = {}
+        dsets = sorted({d for d, _ in items})
+        md += [f"## {m} · {arm}", "",
+               "| subset | frames: arm / level 1 | exact cameras / level 1 | pairs where arm better | AbsRel arm vs "
+               "level 1 | own grid: level 2 / level 1 | own grid, inner | views where level 2 better | "
+               "block views: f_DA3 / f_true, median [IQR] |", "|---|---|---|---|---|---|---|---|---|"]
+        cls_md, nest_md = [], []
+        for name, sel in [("all", dsets)] + ([(d, [d]) for d in dsets] if len(dsets) > 1 else []):
+            its = [(d, r) for d, r in items if d in sel]
+            fa, fl, fx, better, npairs, ab_a, ab_l = {}, {}, {}, 0, 0, [], []
+            pool = {c: [0, 0.0, 0.0] for c in GRAD_CLASSES}
+            shares = []
+            ta, tl, tia, til, tb, tn = {}, {}, {}, {}, 0, 0
+            by_nest = defaultdict(lambda: [{}, {}])
+            fr = []
+            for d, r in its:
+                key = (d, r["scene"])
+                dp = [p for p in r["pairs"] if fin(p.get("diag", {}).get("l1", {}).get("grad")) and fin(p.get("grad"))]
+                if dp:
+                    fa[key] = float(np.mean([p["grad"] for p in dp]))
+                    fl[key] = float(np.mean([p["diag"]["l1"]["grad"] for p in dp]))
+                    ex = [p["diag"].get("exactcam", {}).get("grad") for p in dp]
+                    if all(fin(x) for x in ex):
+                        fx[key] = float(np.mean(ex))
+                    better += sum(p["grad"] < p["diag"]["l1"]["grad"] for p in dp)
+                    npairs += len(dp)
+                    ab_a += [p["abs_rel"] for p in dp]
+                    ab_l += [p["diag"]["l1"]["abs_rel"] for p in dp]
+                    for p in dp:
+                        for c in GRAD_CLASSES:
+                            x = p["diag"]["classes"][c]
+                            pool[c][0] += x["n"]
+                            pool[c][1] += x["pred_sum"]
+                            pool[c][2] += x["ref_sum"]
+                        if "share" in p["diag"]:
+                            shares.append(p["diag"]["share"])
+                tv = [t for t in r.get("diag_tiles", []) if fin(t["l2"]["grad"]) and fin(t["l1"]["grad"])]
+                if tv:
+                    ta[key] = float(np.mean([t["l2"]["grad"] for t in tv]))
+                    tl[key] = float(np.mean([t["l1"]["grad"] for t in tv]))
+                    tb += sum(t["l2"]["grad"] < t["l1"]["grad"] for t in tv)
+                    tn += len(tv)
+                    for nest in sorted({t["nest"] for t in tv}):
+                        sub = [t for t in tv if t["nest"] == nest]
+                        by_nest[nest][0][key] = float(np.mean([t["l2"]["grad"] for t in sub]))
+                        by_nest[nest][1][key] = float(np.mean([t["l1"]["grad"] for t in sub]))
+                    fr += [t["f_ratio"] for t in tv if t["nest"] == "block"]
+                ti = [t for t in r.get("diag_tiles", []) if fin(t["l2_inner"]["grad"]) and fin(t["l1_inner"]["grad"])]
+                if ti:
+                    tia[key] = float(np.mean([t["l2_inner"]["grad"] for t in ti]))
+                    til[key] = float(np.mean([t["l1_inner"]["grad"] for t in ti]))
+            o = out[name] = {"frames": boot_ratio(fa, fl), "exactcam": boot_ratio(fx, fl),
+                             "pairs_better": [int(better), int(npairs)],
+                             "abs_rel": [_finite_mean(ab_a), _finite_mean(ab_l)],
+                             "own_grid": boot_ratio(ta, tl), "own_grid_inner": boot_ratio(tia, til),
+                             "views_better": [int(tb), int(tn)],
+                             "f_ratio_block": [float(np.percentile(fr, q)) for q in (25, 50, 75)] if fr else None}
+            frt = f"{o['f_ratio_block'][1]:.3f} [{o['f_ratio_block'][0]:.3f}, {o['f_ratio_block'][2]:.3f}]" if fr else "-"
+            md.append(f"| {name} | {txt(o['frames'])} | {txt(o['exactcam'])} | {better} / {npairs} | "
+                      f"{o['abs_rel'][0]:.4f} vs {o['abs_rel'][1]:.4f} | {txt(o['own_grid'])} | "
+                      f"{txt(o['own_grid_inner'])} | {tb} / {tn} | {frt} |")
+            N = sum(v[0] for v in pool.values())
+            o["classes"] = {c: {"share": v[0] / N if N else float("nan"),
+                                "arm": v[1] / v[0] if v[0] else float("nan"),
+                                "level1": v[2] / v[0] if v[0] else float("nan"),
+                                "contribution": (v[1] - v[2]) / N if N else float("nan")} for c, v in pool.items()}
+            o["share_pixels"] = {k: _finite_mean([s[k] for s in shares]) for k in ("level2", "blend", "level1")}
+            for c in GRAD_CLASSES:
+                x = o["classes"][c]
+                cls_md.append(f"| {name} | {c} | {100 * x['share']:.1f}% | {x['arm']:.5f} | {x['level1']:.5f} | "
+                              f"{x['contribution']:+.6f} |")
+            o["own_grid_by_nest"] = {}
+            for nest, (a, b) in sorted(by_nest.items()):
+                o["own_grid_by_nest"][nest] = bn = boot_ratio(a, b)
+                nest_md.append(f"| {name} | {nest or '-'} | {txt(bn)} | {bn['n_scenes']} |")
+            sp = o["share_pixels"]
+            cls_md.append(f"| {name} | footprint pixels: level 2 {100 * sp['level2']:.0f}%, blend "
+                          f"{100 * sp['blend']:.0f}%, level 1 {100 * sp['level1']:.0f}% | | | | |")
+        md += ["", "| subset | gradient pairs | share | error arm | error level 1 | contribution |",
+               "|---|---|---|---|---|---|", *cls_md,
+               "", "| subset | nesting of the view's ROI | own grid: level 2 / level 1 | scenes |", "|---|---|---|---|",
+               *nest_md, ""]
+    out_dir = Path(args.out_dir)
+    jdump(res, out_dir / "diagnostic.json")
+    (out_dir / "diagnostic.md").write_text("\n".join(md), encoding="utf-8")
+    print("\n".join(md))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -740,7 +907,13 @@ def main():
     p.add_argument("--plan", required=True, help="the dataset's frozen plan (zoomnest_eval.py protocol)")
     p.add_argument("--weights", default="official:da3-small")
     p.add_argument("--eth3d-zip", default="")
+    p.add_argument("--diag", action="store_true",
+                   help="post-hoc diagnostic of level-2 arms (ZOOMNEST.md §14; descriptive, read by 'diagnose')")
     p.add_argument("--out", required=True)
+
+    p = sub.add_parser("diagnose")
+    p.add_argument("--out-dir", required=True, help="folder with views_*.json written with --diag")
+    p.add_argument("--config", default=str(CONFIG))
 
     p = sub.add_parser("analyse")
     p.add_argument("--out-dir", required=True, help="folder with the views_*.json files")
@@ -749,7 +922,7 @@ def main():
 
     args = ap.parse_args()
     {"inspect": cmd_inspect, "protocol": cmd_protocol, "parity": cmd_parity, "views": cmd_views,
-     "analyse": cmd_analyse}[args.cmd](args)
+     "diagnose": cmd_diagnose, "analyse": cmd_analyse}[args.cmd](args)
 
 
 if __name__ == "__main__":

@@ -129,9 +129,12 @@ Top 3 from the multi-agent study (docs/da3_enhancement_report.md §4–5). Run t
         budget, background scoring, runs by importance, timing.json
   - [x] session 2, third attempt (2026-12-01): stopped at the 11 h budget in the DTU smoke (region metric 1-3 h per
         scene; fix 8). Smoke: level-2 arms worse than released on HiRoom and DTU scan1 (also with GT cameras)
-  - [!] `11_zoomnest` session 2 again (RESUME_FROM = session-1 output; plans are regenerated identically): smoke, Z1
-        (stop on FAIL), Z2-Z4 (Small), Z5 (Base), descriptive; resume until the last cell prints the gates -> send
-        summary.md, gates.json; commit zoomnest/results/*
+  - [x] session 2, fourth attempt (2026-12-01 / 02, resumed): Z1 HiRoom half done, ETH3D `released` scoring died
+        (likely RAM; fix 9). HiRoom alone: `zoomnest_gtcam` / `released` 1.15 [1.07, 1.24], worse in 28 / 30 scenes;
+        frames whose depth level 2 replaced: block +41%, per-view +20%. Post-hoc diagnostic added (ZOOMNEST.md §14)
+  - [!] `11_zoomnest` again on the partner's account (RESUME_FROM = the fourth attempt's output): ETH3D `released`
+        -> Z1 (stop on FAIL); diagnostic (part 4c, also after a FAIL); if Z1 does not fail: Z2-Z4, Z5, descriptive.
+        Send summary.md, gates.json, diag/diagnostic.md, timing.json; commit zoomnest/results/*
   - [ ] `scripts/zoomnest_demo.py` (Fountain_Zoom, R1 held-out 2x photos, R2 blind A/B, R3, R4)
   - [ ] Z1 headroom (Small, ETH3D + HiRoom) -> go / no-go; Z2-Z4 (Small); Z5 (Base); `released_1x` vs paper Tab. 2 / 3
   - [ ] photo demo on Fountain_Zoom (held-out IMG_4877 / IMG_4883 + partners 4878 / 4884): R1-R4; Blender blind A/B

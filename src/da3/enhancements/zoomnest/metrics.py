@@ -103,11 +103,26 @@ def region_frame_metrics(gt_full, mask_full, depth_fn, max_px: int = 4_000_000) 
 
 # ----------------------------------------------------------------------------- DTU local Chamfer
 def voxel_down(P, voxel: float) -> np.ndarray:
+    """First point of every occupied voxel, in input order (1-D voxel keys: same result as np.unique(axis=0), faster)."""
     if len(P) == 0 or voxel <= 0:
         return P
     key = np.floor(P / voxel).astype(np.int64)
-    _, idx = np.unique(key, axis=0, return_index=True)
+    key -= key.min(0)
+    n = key.max(0) + 1
+    if float(n[0]) * float(n[1]) * float(n[2]) >= 2.0 ** 62:            # extent too large for one int64 key
+        _, idx = np.unique(key, axis=0, return_index=True)
+        return P[np.sort(idx)]
+    flat = (key[:, 0] * n[1] + key[:, 1]) * n[2] + key[:, 2]
+    _, idx = np.unique(flat, return_index=True)
     return P[np.sort(idx)]
+
+
+def nn_dist(tree, Q, max_dist: float):
+    """Nearest-neighbour distance and index of each query point; inf (index n) at max_dist or beyond.
+    The upper bound prunes the tree search. Without it a query far from the cloud visits most of the tree: one DTU
+    scene took hours in session 2 (2026-11-30). Every caller excludes distances >= max_dist, so the values used
+    are unchanged."""
+    return tree.query(np.asarray(Q, np.float64), k=1, distance_upper_bound=float(max_dist), workers=-1)
 
 
 def icp_sim3(src, dst, iters: int = 20, max_dist: float = 20.0, tol: float = 1e-6):
@@ -122,7 +137,7 @@ def icp_sim3(src, dst, iters: int = 20, max_dist: float = 20.0, tol: float = 1e-
     prev = np.inf
     for _ in range(iters):
         cur = s * src @ R.T + t
-        d, j = tree.query(cur, k=1)
+        d, j = nn_dist(tree, cur, max_dist)
         keep = d < max_dist
         if keep.sum() < 10:
             break
@@ -155,8 +170,8 @@ def local_chamfer(pred, gt, lo, hi, max_dist: float = 20.0, down: float = 0.2, i
     P = in_box(s * P_wide @ R.T + t, lo, hi)
     if len(P) < 50:
         return out
-    d_pg, _ = cKDTree(G).query(P, k=1)
-    d_gp, _ = cKDTree(P).query(G, k=1)
+    d_pg, _ = nn_dist(cKDTree(G), P, max_dist)
+    d_gp, _ = nn_dist(cKDTree(P), G, max_dist)
     acc = float(d_pg[d_pg < max_dist].mean()) if (d_pg < max_dist).any() else float("nan")
     comp = float(d_gp[d_gp < max_dist].mean()) if (d_gp < max_dist).any() else float("nan")
     out.update(acc=acc, comp=comp, local_cd=0.5 * (acc + comp), n_pred=int(len(P)), icp_scale=float(s))

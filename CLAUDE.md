@@ -97,7 +97,7 @@ where the photographer zoomed, a second DA3 pass at one shared angular resolutio
 photos) nested into the released pass as one block; +zoom protocol on the paper's ETH3D / DTU / HiRoom; DA3-Small first, then
 Base; config `configs/zoomnest_analysis.yaml` FROZEN 2026-11-30 (SHA-256 e6506c9aacd6); real photos = Fountain_Zoom with
 held-out 2x photos IMG_4877 / IMG_4883 (+ their same-spot 0.5x partners). Session 1 2026-11-30: Z0 PASS; fixes before any
-gate run (margin bug, protocol v2 for ETH3D's sparse GT, DTU regions from STL; ZOOMNEST.md §14); session 2 first attempt: Z0 v2 PASS (Small + Base), v2 plans; stopped in level-2 rendering on ETH3D (tile outside its photo; fix 6 + smoke run, part 1b); session 2 (Z1-Z5) pending.
+gate run (margin bug, protocol v2 for ETH3D's sparse GT, DTU regions from STL; ZOOMNEST.md §14); session 2 first attempt: Z0 v2 PASS (Small + Base), v2 plans; stopped in level-2 rendering on ETH3D (tile outside its photo; fix 6 + smoke run, part 1b); second attempt cancelled by Kaggle at 12 h (DTU local CD: unbounded KD-tree search, hours per scene; fix 7; notebook now stops itself at 11 h and resumes); session 2 (Z1-Z5) pending.
 
 ## Repository layout
 

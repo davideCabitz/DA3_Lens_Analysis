@@ -312,8 +312,10 @@ Plan, arms, gates, real-photo criteria: [ZOOMNEST.md](ZOOMNEST.md). The constant
      - part 3: every DA3-Small arm on ETH3D / HiRoom / DTU;
      - part 4: DA3-Base `released` + `zoomnest`;
      - part 5: the gates.
-   - **Time:** about 6–8 h in total, so it may take two Kaggle sessions. A stopped session resumes: attach its output
-     and set `RESUME_FROM`; finished arms (`views_*.json`) are skipped.
+   - **Time:** more than one Kaggle session (12 h each). The notebook stops itself at 11 h (`STOP_H`), because Kaggle
+     keeps no output from a session it cancels at 12 h. It ends with "NOT FINISHED" and saves normally. Then attach
+     that version's output, set `RESUME_FROM` to it and Run All again; finished arms (`views_*.json`) are skipped.
+     Repeat until the last cell prints the gates. Arms run by importance: Z1, Z2-Z4, Z5, then the descriptive arms.
    - **Send:** `zoomnest/summary.md` and `zoomnest/gates.json`. Copy `zoomnest/results/*` into
      `experiments/results/` and commit.
 4. **Later:** the Fountain_Zoom photo demo (R1–R4) arrives with the next version of the notebook.

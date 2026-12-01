@@ -124,8 +124,12 @@ Top 3 from the multi-agent study (docs/da3_enhancement_report.md §4–5). Run t
   - [x] session 2, first attempt (2026-11-30): 103 tests, Z0 v2 PASS (Small + Base), v2 plans (ETH3D 43 / 44); stopped
         in `zoomnest_gtcam` on ETH3D (level-2 tile outside its photo -> empty render). Fixed (ZOOMNEST.md §14 fix 6) +
         regression test + smoke run (part 1b)
-  - [!] `11_zoomnest` session 2 again (RESUME_FROM = the first attempt's output: v2 plans + parity v2): smoke, Z1 (stop
-        on FAIL), Z2-Z4 (Small), Z5 (Base) -> send summary.md, gates.json; commit zoomnest/results/*
+  - [x] session 2, second attempt (2026-11-30 / 12-01): cancelled by Kaggle at 12 h (no output). HiRoom smoke OK; DTU
+        local CD took 4-7 h per scene (unbounded KD-tree search). Fixed (ZOOMNEST.md §14 fix 7); notebook: 11 h time
+        budget, background scoring, runs by importance, timing.json
+  - [!] `11_zoomnest` session 2 again (RESUME_FROM = session-1 output; plans are regenerated identically): smoke, Z1
+        (stop on FAIL), Z2-Z4 (Small), Z5 (Base), descriptive; resume until the last cell prints the gates -> send
+        summary.md, gates.json; commit zoomnest/results/*
   - [ ] `scripts/zoomnest_demo.py` (Fountain_Zoom, R1 held-out 2x photos, R2 blind A/B, R3, R4)
   - [ ] Z1 headroom (Small, ETH3D + HiRoom) -> go / no-go; Z2-Z4 (Small); Z5 (Base); `released_1x` vs paper Tab. 2 / 3
   - [ ] photo demo on Fountain_Zoom (held-out IMG_4877 / IMG_4883 + partners 4878 / 4884): R1-R4; Blender blind A/B

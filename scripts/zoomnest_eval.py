@@ -29,6 +29,7 @@ import json
 import os
 import random
 import sys
+import time
 import zipfile
 import zlib
 from collections import defaultdict
@@ -441,6 +442,7 @@ def cmd_views(args):
     work_dir = evaluation_dir(work_root, args.tag)
     rows, spec_text = [], None
     for scene, exports in unposed_scenes(work_dir, data).items():
+        t_scene = time.time()
         if not (exports / META_FILE).exists():
             print(f"[views] {data}/{scene}: no {META_FILE} (not a --zoomnest run?), skipped")
             continue
@@ -529,7 +531,9 @@ def cmd_views(args):
         rows.append(row)
         shown = [f"{k}={row[k]:.4g}" for k in ("roi_fine", "roi_absrel", "local_cd", "auc30")
                  if isinstance(row.get(k), float)]
-        print(f"[views] {args.tag} {data}/{scene}: " + ", ".join(shown))
+        row["views_s"] = round(time.time() - t_scene, 1)
+        print(f"[views] {args.tag} {data}/{scene}: " + ", ".join(shown) + f", nest={row['nest']}, "
+              f"fallbacks={row['fallbacks']}, {row['views_s']:.0f} s", flush=True)
     if spec_text is None:
         raise SystemExit(f"no ZoomNest exports for tag {args.tag} in {work_dir}")
     jdump({"tag": args.tag, "weights": args.weights, "dataset": data, "spec": spec_text,

@@ -2062,14 +2062,18 @@ Settings: **GPU T4 ×2** (one works), **Internet on**; ETH3D needs ~25 GB of `/t
     code(RECON_CHECK.replace("__PATH__", "/kaggle/working/open3d_check.json")),
     code(SCORING_ENV.replace("__FULL_MODES__", "pose recon_unposed")),
     md("### Configuration"),
-    code('''import torch, shutil, glob, json
+    code('''import torch, shutil, glob, json, time
+T0 = time.time()
+STOP_H = 11.0      # Kaggle cancels a session at 12 h and then keeps NO output: past STOP_H (from here) nothing new starts
+                   # and a running step is stopped, so the save cell always runs; resume with RESUME_FROM
 DATASETS = ["hiroom", "dtu", "eth3d"]     # the +zoom datasets (paper Tab. 2 / 3)
 RUN = {"tests": True, "parity": True, "data": True, "inspect": False, "protocol": True, "smoke": True,
-       "z1": True, "z2": True, "z5": True, "analyse": True}
+       "z1": True, "z2": True, "z5": True, "descriptive": True, "analyse": True}
 MAX_SCENES = 0                            # 0 = all scenes (the gates need every scene)
 RESUME_FROM = ""                          # output root of an earlier session (Add Input > Your Work > "Copy path")
 KEEP_EXPORTS = False                      # harness exports are deleted once their ROI metrics are written
-RECON_ARMS = ["released", "zoomnest", "released_1x"]   # also scored by the harness reconstruction (Z2d: F1, DTU CD)
+RECON_ARMS = ["released", "zoomnest"]     # also scored by the harness reconstruction (Z2d: F1, DTU CD; ~3 min per scene).
+                                          # released_1x = the paper protocol, whose F1 / CD the baseline (03_eval) has
 Z2_ARMS = ["released", "zoomnest_gtcam", "zoomnest", "zoomnest_x2", "released_hi", "fuse_only", "zoomnest_view",
            "zoomnest_mono", "zoomnest_mixed", "released_1x"]
 PROTOCOL_VERSION = 2
@@ -2087,6 +2091,8 @@ NGPU = max(1, torch.cuda.device_count())
 import psutil
 RAM_GB = psutil.virtual_memory().total / 2**30
 FUSION_WORKERS = max(1, min(4, os.cpu_count() or 1, int((RAM_GB - 4) // 10)))
+# scoring runs in the background next to two inference processes (ETH3D: ~6 GB each): fewer fusion workers
+FUSION_WORKERS_BG = max(1, min(FUSION_WORKERS, int((RAM_GB - 18) // 10)))
 for d in (OUT, LOGS, RESULTS, f"{SMOKE_DIR}/results", ZIPS):
     os.makedirs(d, exist_ok=True)
 if RESUME_FROM:
@@ -2095,7 +2101,8 @@ if RESUME_FROM:
     !cp -rn {src}/* {OUT}/
 import hashlib
 print("config SHA-256:", hashlib.sha256(open(CONFIG, "rb").read()).hexdigest()[:12], "(frozen: e6506c9aacd6)")
-print("GPUs:", NGPU, "| scoring Python:", SCORER, "| modes of RECON_ARMS:", MODES, f"| FUSION_WORKERS = {FUSION_WORKERS}")
+print("GPUs:", NGPU, "| scoring Python:", SCORER, "| modes of RECON_ARMS:", MODES,
+      f"| FUSION_WORKERS = {FUSION_WORKERS} (background: {FUSION_WORKERS_BG}) | RAM {RAM_GB:.0f} GB | time budget {STOP_H} h")
 
 def is_done(path):
     try:
@@ -2103,13 +2110,32 @@ def is_done(path):
     except Exception:
         return False
 
-def sh(cmd, log):
-    """Run a command, log its output, show the tail, stop the notebook if it fails."""
-    with open(log, "w") as f:
-        p = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT)
-    print("\\n".join(open(log).read().splitlines()[-15:]))
+class OutOfTime(Exception):
+    pass
+
+OUT_OF_TIME = False
+
+def hours():
+    return (time.time() - T0) / 3600
+
+def left_s():
+    return max(0.0, STOP_H * 3600 - (time.time() - T0))
+
+def sh(cmd, log, timed=True, quiet=False):
+    """Run a command, log its output, show the tail (quiet: only on failure), stop the notebook if it fails.
+    timed: stopped at STOP_H."""
+    try:
+        with open(log, "w") as f:
+            p = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, timeout=(left_s() + 1) if timed else None)
+    except subprocess.TimeoutExpired:
+        raise OutOfTime(f"stopped at the time budget ({hours():.2f} h): {log}")
+    if not quiet or p.returncode != 0:
+        print("\\n".join(open(log).read().splitlines()[-15:]))
     hint = " = killed by the system, almost always out of RAM: lower FUSION_WORKERS and resume" if p.returncode == -9 else ""
-    assert p.returncode == 0, f"failed (exit {p.returncode}{hint}): see {log}"'''),
+    assert p.returncode == 0, f"failed (exit {p.returncode}{hint}): see {log}"
+
+TIMING_FILE = f"{OUT}/timing.json"        # per arm pair: inference / scoring / ROI-metric seconds (kept across sessions)
+TIMING = json.load(open(TIMING_FILE)) if is_done(TIMING_FILE) else []'''),
     md("""### 0 · Checks: unit tests (CPU) and gate Z0 (GPU)
 `tests/test_zoomnest.py`: exact virtual views and tiles, depth read along shared-centre rays, ROI from the zoomed
 frustum, block Sim(3) recovery, per-view alignment, frame-depth replacement only inside the ROI, the +zoom renderer,
@@ -2206,43 +2232,116 @@ def bench_cmd(py, m, d, arm, modes, extra, smoke=False):
             "--results-root", f"{SMOKE_DIR}/results" if smoke else RESULTS,
             "--zoomnest", f"arm={arm},plan={OUT}/plan_{d}.json", *extra]
 
-def run_arms(m, d, arms, smoke=False):
-    """Inference of up to NGPU arms in parallel (one GPU each), then scoring, ROI metrics, cleanup."""
-    todo = [a for a in arms if not is_done(views_path(tag_for(m, d, a, smoke)))]
-    for a in arms:
-        if a not in todo:
+import threading
+
+POST = {"thread": None, "error": None}    # the background scoring of the last inference pair
+
+def pair_estimate_s(datasets):
+    """Expected inference + scoring time of one arm pair on these datasets (slowest finished pair, any session) x 1.25."""
+    rows = [x for x in TIMING if not x["smoke"] and "post_s" in x]
+    use = [x for x in rows if set(x["datasets"]) & set(datasets)] or rows
+    if not use:
+        return 1800.0
+    return 1.25 * (max(x["inference_s"] for x in use) + max(x["post_s"] for x in use))
+
+def _post(items, rec, smoke, workers):
+    """Scoring, ROI metrics and cleanup of one finished inference pair; runs in a background thread."""
+    try:
+        t0 = time.time()
+        for m, d, arm, t in items:
+            t1 = time.time()
+            sh(bench_cmd(SCORER, m, d, arm, arm_modes(arm), ["--eval-only", "--fusion-workers", str(workers)],
+                         smoke), f"{LOGS}/{t}__score.log", quiet=True)
+            t2 = time.time()
+            sh(["python", "scripts/zoomnest_eval.py", "views", *HARNESS, "--tag", t, "--plan", f"{OUT}/plan_{d}.json",
+                "--weights", f"official:{m}", *(zip_arg if d == "eth3d" else []), "--out", views_path(t)],
+               f"{LOGS}/{t}__views.log", quiet=True)
+            rec["score_s"][t], rec["views_s"][t] = round(t2 - t1), round(time.time() - t2)
+            if not KEEP_EXPORTS:
+                shutil.rmtree(f"{WORK}/workspace/evaluation/{t}", ignore_errors=True)
+            print(f"  scored: {t} (scoring {rec['score_s'][t] / 60:.1f} min, ROI metrics {rec['views_s'][t] / 60:.1f} min;"
+                  f" session {hours():.2f} h)", flush=True)
+        rec["post_s"] = round(time.time() - t0)
+        TIMING.append(rec)
+        json.dump(TIMING, open(TIMING_FILE, "w"), indent=1)
+    except BaseException as e:                     # re-raised in the notebook by wait_post()
+        POST["error"] = e
+
+def wait_post():
+    """Wait for the background scoring; a failure stops the notebook, the time budget only ends the session's work."""
+    global OUT_OF_TIME
+    if POST["thread"] is not None:
+        POST["thread"].join()
+        POST["thread"] = None
+    e, POST["error"] = POST["error"], None
+    if isinstance(e, OutOfTime):
+        OUT_OF_TIME = True
+        print("TIME BUDGET:", e, "- the unfinished arms run again next session")
+    elif e is not None:
+        raise e
+
+def run_jobs(jobs, smoke=False):
+    """jobs: [(model, dataset, arm)] in priority order. Up to NGPU arms infer in parallel (one GPU each); their
+    scoring + ROI metrics then run in the background while the next pair infers. Finished arms (views_*.json) are
+    skipped. Respects the time budget. Call wait_post() before reading results."""
+    global OUT_OF_TIME
+    todo = []
+    for m, d, a in jobs:
+        if is_done(views_path(tag_for(m, d, a, smoke))):
             print("already done:", tag_for(m, d, a, smoke))
+        else:
+            todo.append((m, d, a))
     for i in range(0, len(todo), NGPU):
-        procs = []
-        for g, arm in enumerate(todo[i:i + NGPU]):
+        group = todo[i:i + NGPU]
+        need = 600.0 if smoke else pair_estimate_s([d for _, d, _ in group])
+        if OUT_OF_TIME or left_s() < need:
+            OUT_OF_TIME = True
+            print(f"TIME BUDGET: {hours():.2f} h used of {STOP_H} (next pair needs ~{need / 60:.0f} min); not started here: "
+                  + ", ".join(tag_for(m, d, a, smoke) for m, d, a in todo[i:]))
+            return
+        t0, procs = time.time(), []
+        for g, (m, d, arm) in enumerate(group):
             t = tag_for(m, d, arm, smoke)
             env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(g))
             log = open(f"{LOGS}/{t}__infer.log", "w")
-            procs.append((arm, t, subprocess.Popen(bench_cmd("python", m, d, arm, arm_modes(arm),
-                                                             ["--infer-only", "--skip-existing"], smoke),
-                                                   stdout=log, stderr=subprocess.STDOUT, env=env)))
-            print(f"[GPU {g}] inference: {t}")
+            procs.append((m, d, arm, t, subprocess.Popen(bench_cmd("python", m, d, arm, arm_modes(arm),
+                                                                   ["--infer-only", "--skip-existing"], smoke),
+                                                         stdout=log, stderr=subprocess.STDOUT, env=env)))
+            print(f"[GPU {g}] inference: {t}", flush=True)
         failed = []
-        for arm, t, p in procs:
-            rc = p.wait()
-            print("\\n".join(open(f"{LOGS}/{t}__infer.log").read().splitlines()[-3:]))
-            if rc != 0:
-                failed.append(t)
-                print("".join(open(f"{LOGS}/{t}__infer.log").readlines()[-40:]))      # the traceback, to send
+        try:
+            for m, d, arm, t, p in procs:
+                rc = p.wait(timeout=left_s() + 1)
+                if rc != 0:
+                    failed.append(t)
+                    print("".join(open(f"{LOGS}/{t}__infer.log").readlines()[-40:]))      # the traceback, to send
+        except subprocess.TimeoutExpired:
+            for *_, p in procs:
+                p.kill()
+            OUT_OF_TIME = True
+            print(f"TIME BUDGET reached during inference of {[x[3] for x in procs]}: they run again next session")
+            return
         assert not failed, f"inference failed for {failed}: see {LOGS}/<tag>__infer.log"
-        for arm, t, _ in procs:
-            print("scoring + ROI metrics:", t)
-            sh(bench_cmd(SCORER, m, d, arm, arm_modes(arm), ["--eval-only", "--fusion-workers", str(FUSION_WORKERS)], smoke),
-               f"{LOGS}/{t}__score.log")
-            sh(["python", "scripts/zoomnest_eval.py", "views", *HARNESS, "--tag", t, "--plan", f"{OUT}/plan_{d}.json",
-                "--weights", f"official:{m}", *(zip_arg if d == "eth3d" else []), "--out", views_path(t)],
-               f"{LOGS}/{t}__views.log")
-            if not KEEP_EXPORTS:
-                shutil.rmtree(f"{WORK}/workspace/evaluation/{t}", ignore_errors=True)
+        rec = {"tags": [x[3] for x in procs], "datasets": [x[1] for x in procs], "smoke": smoke,
+               "inference_s": round(time.time() - t0), "score_s": {}, "views_s": {}}
+        print(f"  inferred in {rec['inference_s'] / 60:.1f} min: {rec['tags']} (session {hours():.2f} h of {STOP_H})",
+              flush=True)
+        wait_post()                                 # the previous pair's scoring finishes before this one's starts
+        if OUT_OF_TIME:
+            return
+        # all fusion workers unless an ETH3D inference (full-resolution photos, ~6 GB per process) may run meanwhile
+        nxt = [d for _, d, _ in todo[i + NGPU:i + 2 * NGPU]]
+        rec["workers"] = FUSION_WORKERS if nxt and "eth3d" not in nxt else FUSION_WORKERS_BG
+        POST["thread"] = threading.Thread(target=_post, args=([x[:4] for x in procs], rec, smoke, rec["workers"]),
+                                          daemon=True)
+        POST["thread"].start()
+
+def run_arms(m, d, arms, smoke=False):
+    run_jobs([(m, d, a) for a in arms], smoke)
 
 def analyse(out=OUT, results=RESULTS):
     sh(["python", "scripts/zoomnest_eval.py", "analyse", "--out-dir", out, "--results-root", results, "--config", CONFIG],
-       f"{LOGS}/analyse{'_smoke' if out == SMOKE_DIR else ''}.log")
+       f"{LOGS}/analyse{'_smoke' if out == SMOKE_DIR else ''}.log", timed=False)
     return json.load(open(f"{out}/gates.json"))
 
 import math
@@ -2250,11 +2349,20 @@ import math
 def fin(x):
     return isinstance(x, (int, float)) and math.isfinite(x)
 
+JOBS = {   # (model, dataset, arm) in priority order; a session that hits its time budget has the first ones
+    "z1": [("da3-small", d, a) for d in ("eth3d", "hiroom") if d in DATASETS for a in ("released", "zoomnest_gtcam")],
+    "z2": [("da3-small", d, a) for a in ("released", "zoomnest") for d in DATASETS]
+          + [("da3-small", d, a) for a in ("zoomnest_x2", "released_hi") for d in DATASETS],
+    "z5": [("da3-base", d, a) for a in ("released", "zoomnest") for d in DATASETS],
+    "descriptive": [("da3-small", d, a) for a in ("fuse_only", "zoomnest_view", "zoomnest_mono", "zoomnest_mixed",
+                                                  "released_1x") for d in DATASETS],
+}
+
 if RUN["smoke"]:
-    for d in DATASETS:
-        run_arms("da3-small", d, Z2_ARMS, smoke=True)
+    run_jobs([("da3-small", d, a) for d in DATASETS for a in Z2_ARMS], smoke=True)
+    wait_post()
     print(f"{'dataset':8s} {'arm':15s} {'fine':>8s} {'AbsRel':>7s} {'localCD':>8s} {'AUC30':>6s} {'tokens':>7s} "
-          f"{'L2':>3s} {'fb':>3s} nest")
+          f"{'L2':>3s} {'fb':>3s} {'s':>5s} nest")
     missing = []
     for p in sorted(glob.glob(f"{SMOKE_DIR}/views_*.json")):
         v = json.load(open(p))
@@ -2264,40 +2372,57 @@ if RUN["smoke"]:
             f = lambda k, fmt: format(r[k], fmt) if fin(r.get(k)) else "-"
             print(f"{v['dataset']:8s} {v['arm']:15s} {f('roi_fine', '.5f'):>8s} {f('roi_absrel', '.4f'):>7s} "
                   f"{f('local_cd', '.3f'):>8s} {f('auc30', '.1f'):>6s} {r['tokens']:7d} {r['n_level2']:3d} "
-                  f"{r['fallbacks']:3d} {r['nest']}")
-    assert not missing, f"smoke run: no ROI metric for {missing}: send this output and {LOGS}/*_smoke__*__views.log"
-    analyse(SMOKE_DIR, f"{SMOKE_DIR}/results")
-    print("smoke run OK: every arm ran inference, scoring, ROI metrics and the gate analysis (one scene per dataset)")'''),
+                  f"{r['fallbacks']:3d} {f('views_s', '.0f'):>5s} {r['nest']}")
+    if not OUT_OF_TIME:
+        assert not missing, f"smoke run: no ROI metric for {missing}: send this output and {LOGS}/*_smoke__*__views.log"
+        analyse(SMOKE_DIR, f"{SMOKE_DIR}/results")
+        print("smoke run OK: every arm ran inference, scoring, ROI metrics and the gate analysis (one scene per dataset)")'''),
     md("""### 2 · Z1 headroom: does the nested pass add fine structure when level 1's cameras are perfect?
 `released` and `zoomnest_gtcam` on ETH3D + HiRoom (DA3-Small): the ROI fine-structure error ratio must have a 95% CI
-upper bound <= 0.90. **FAIL stops #5** (pre-registered); INCONCLUSIVE continues without a headroom claim.
-Each arm: inference (one GPU per arm), harness scoring (`SCORER`), ROI metrics (`views`), exports deleted."""),
+upper bound <= 0.90. **FAIL stops #5** (pre-registered); INCONCLUSIVE continues without a headroom claim. Z1 is decided
+only once all its runs are complete (never on a part of the scenes).
+Each arm: inference (one GPU per arm), then in the background harness scoring (`SCORER`), ROI metrics (`views`) and
+cleanup while the next pair infers."""),
     code('''if RUN["z1"]:
-    for d in [x for x in ("eth3d", "hiroom") if x in DATASETS]:
-        run_arms("da3-small", d, ["released", "zoomnest_gtcam"])
-    z1 = analyse().get("da3-small", {}).get("Z1")
-    print("Z1 (headroom):", z1)
-    assert z1 != "FAIL", "Z1 FAIL: the pre-registered stop rule ends #5 here (ZOOMNEST.md §7). Send zoomnest/summary.md."'''),
-    md("""### 3 · Z2–Z4 (DA3-Small): every arm on ETH3D, HiRoom and DTU
+    run_jobs(JOBS["z1"])
+    wait_post()
+    if OUT_OF_TIME:
+        print("Z1 not decided in this session (time budget): resume")
+    else:
+        z1 = analyse().get("da3-small", {}).get("Z1")
+        print("Z1 (headroom):", z1)
+        assert z1 != "FAIL", "Z1 FAIL: the pre-registered stop rule ends #5 here (ZOOMNEST.md §7). Send zoomnest/summary.md."'''),
+    md("""### 3 · Z2–Z4 (DA3-Small): `released`, `zoomnest`, then `zoomnest_x2`, `released_hi`
 Z2 (primary): `zoomnest` vs `released`: fine-structure error (ETH3D + HiRoom), DTU local Chamfer, ROI AbsRel, and the
 paper's F1 / DTU CD (non-inferiority). Z3 (`zoomnest_x2`) and Z4 (vs `released_hi`, same tokens, uniform) only in fixed
-sequence. The ablations (`fuse_only`, `zoomnest_view`, `zoomnest_mono`, `zoomnest_mixed`) and `released_1x` (the paper
-protocol) are descriptive."""),
+sequence. Runs are ordered by importance, so a session that hits its time budget has the gates' arms first."""),
     code('''if RUN["z2"]:
-    for d in DATASETS:
-        run_arms("da3-small", d, Z2_ARMS)'''),
+    run_jobs(JOBS["z2"])'''),
     md("""### 4 · Z5 (DA3-Base): `released` and `zoomnest` on every dataset
 "More detail for every model" needs Z2 to pass for DA3-Small and DA3-Base (DA3-Large: descriptive, later)."""),
     code('''if RUN["z5"]:
-    for d in DATASETS:
-        run_arms("da3-base", d, ["released", "zoomnest"])'''),
+    run_jobs(JOBS["z5"])'''),
+    md("""### 4b · Descriptive arms (DA3-Small): ablations and the paper protocol
+`fuse_only`, `zoomnest_view`, `zoomnest_mono`, `zoomnest_mixed` (what each part of the method contributes) and
+`released_1x` (the paper protocol, no zoomed photos; pose only, its F1 / CD are the baseline's). No gate uses them."""),
+    code('''if RUN["descriptive"]:
+    run_jobs(JOBS["descriptive"])'''),
     md("### 5 · Results: pre-registered gates, tables"),
     code('''from IPython.display import Markdown, display
-if RUN["analyse"]:
+wait_post()
+expected = [j for k, jobs in JOBS.items() if RUN[k] for j in jobs]
+left = [tag_for(m, d, a) for m, d, a in expected if not is_done(views_path(tag_for(m, d, a)))]
+print(f"session time {hours():.2f} h; arms still to run: {len(left)}", *left, sep="\\n  ")
+if OUT_OF_TIME or left:
+    print("NOT FINISHED: the gates are decided only on complete runs. Save Version finishes this session; then attach its "
+          "output, set RESUME_FROM to it and Run All again (finished arms are skipped).")
+elif RUN["analyse"]:
     print(json.dumps(analyse(), indent=1))
-if os.path.exists(f"{OUT}/summary.md"):
-    display(Markdown(open(f"{OUT}/summary.md").read()))'''),
-    md("### Save: download `zoomnest_results.zip` (copy `zoomnest/results/*` into `experiments/results/` and commit)"),
+    if os.path.exists(f"{OUT}/summary.md"):
+        display(Markdown(open(f"{OUT}/summary.md").read()))'''),
+    md("""### Save
+The whole `zoomnest/` folder is this version's output (also as `zoomnest_results.zip`). A session that stopped at the
+time budget is resumed from it. At the end: copy `zoomnest/results/*` into `experiments/results/` and commit."""),
     code('''!cd /kaggle/working && rm -f zoomnest_results.zip && zip -qr zoomnest_results.zip zoomnest && ls -la zoomnest_results.zip'''),
 ]
 NOTEBOOKS["11_zoomnest"] = ZOOMNEST_NOTEBOOK

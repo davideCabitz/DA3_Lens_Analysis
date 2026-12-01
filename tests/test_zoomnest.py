@@ -374,6 +374,26 @@ def test_local_chamfer_is_small_after_icp_and_large_for_a_wrong_shape():
     assert good["local_cd"] < 0.3 and bad["local_cd"] > 3 * good["local_cd"]
 
 
+def test_bounded_nearest_neighbours_and_voxel_keys_change_no_value_used():
+    """Speed fix of session 2 (DTU local CD took hours per scene): the bounded search returns every distance below
+    the cut exactly (the rest is excluded anyway), and the 1-D voxel keys pick the same points as np.unique(axis=0)."""
+    from scipy.spatial import cKDTree
+
+    from da3.enhancements.zoomnest.metrics import nn_dist, voxel_down
+
+    rng = np.random.default_rng(1)
+    tree = cKDTree(rng.uniform(0, 10, (2000, 3)))
+    Q = rng.uniform(-30, 40, (500, 3))
+    d0, j0 = tree.query(Q, k=1)
+    d1, j1 = nn_dist(tree, Q, 5.0)
+    near = d0 < 5.0
+    assert near.any() and (~near).any()
+    assert np.array_equal(d1[near], d0[near]) and np.array_equal(j1[near], j0[near]) and np.all(np.isinf(d1[~near]))
+    P = rng.normal(0, 1, (5000, 3))
+    _, idx = np.unique(np.floor(P / 0.3).astype(np.int64), axis=0, return_index=True)
+    assert np.array_equal(voxel_down(P, 0.3), P[np.sort(idx)])
+
+
 def test_analysis_decisions_are_three_way():
     import importlib.util
     from pathlib import Path

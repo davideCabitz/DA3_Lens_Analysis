@@ -403,3 +403,28 @@ them after seeing results):
   - Robustness: the GT depth lookup in `views` also matches images by dataset-relative path.
   - Notebook: new part 1b, a smoke run. Every arm and every step runs on the first scene of each dataset, in
     `zoomnest/smoke`, which the gates never read. The notebook stops if an arm yields no ROI metric.
+- **2026-11-30 to 12-01, session 2, second attempt: cancelled by Kaggle at 12 h, no output kept, no result.**
+  - 104 tests passed; Z0 v2 PASS (Small + Base); plans as above.
+  - The smoke run (part 1b) completed HiRoom: all 10 arms on one scene in about 17 min. On DTU, `views` took about 4 h
+    for one scene (`released`) and 6.8 h (`zoomnest_gtcam`). The cause is in the DTU local Chamfer distance:
+    nearest-neighbour searches without a distance bound. A query far from the cloud (background or outlier points)
+    visits most of the KD-tree, and there are millions of such queries per region.
+  - **Fix 7 (speed, every value used is unchanged).**
+    - The searches are bounded at `max_dist` (20 mm) and run on all cores. Distances at or above 20 mm were already
+      excluded, so the metric is identical.
+    - The 0.2 mm voxel thinning uses 1-D keys and picks the same points.
+    - Test: `test_bounded_nearest_neighbours_and_voxel_keys_change_no_value_used`.
+  - **Notebook.**
+    - Time budget: no arm pair starts unless it can finish before 11 h, and a running step stops at 11 h. Kaggle keeps
+      no output after 12 h; a session that stops at the budget saves normally and is resumed with `RESUME_FROM`.
+    - Each pair's scoring and ROI metrics run in the background while the next pair infers.
+    - Arms run in order of importance: Z1, then Z2-Z4 (Small), then Z5 (Base), then the descriptive arms.
+    - Gates are analysed only on complete runs.
+    - Per-step times go to `timing.json`.
+    - `released_1x` is scored for pose only. Its F1 / CD are those of the paper-protocol baseline (03_eval), which it
+      reproduces bit-identically (Z0). No gate uses them.
+  - **Smoke observation (one HiRoom scene; not gate data).** Fine-structure error:
+    - `released` 0.000802; `zoomnest` 0.000841 (+5%); `zoomnest_gtcam` 0.000866 (+8%); `released_hi` 0.000814.
+    - `zoomnest` and `zoomnest_view` are identical, i.e. block nesting fell back to per-view nesting on this scene.
+    - DTU scan1 local CD: `released` 2.84 mm, `zoomnest_gtcam` 3.53 mm.
+    - One scene decides nothing; Z1 does. If Z1 fails, these are the first things to look at.

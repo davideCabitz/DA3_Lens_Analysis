@@ -2064,8 +2064,9 @@ Settings: **GPU T4 ×2** (one works), **Internet on**; ETH3D needs ~25 GB of `/t
     md("### Configuration"),
     code('''import torch, shutil, glob, json, time
 T0 = time.time()
-STOP_H = 11.0      # Kaggle cancels a session at 12 h and then keeps NO output: past STOP_H (from here) nothing new starts
-                   # and a running step is stopped, so the save cell always runs; resume with RESUME_FROM
+STOP_H = 11.0      # Kaggle cancels a session at 12 h, or when the weekly GPU quota runs out, and then keeps NO output.
+                   # Past STOP_H (hours from here) nothing new starts and a running step is stopped, so the save cell
+                   # always runs. Set it to min(11, GPU quota left - 0.5); resume with RESUME_FROM
 DATASETS = ["hiroom", "dtu", "eth3d"]     # the +zoom datasets (paper Tab. 2 / 3)
 RUN = {"tests": True, "parity": True, "data": True, "inspect": False, "protocol": True, "smoke": True,
        "z1": True, "z2": True, "z5": True, "descriptive": True, "analyse": True}
@@ -2082,6 +2083,7 @@ OUT = "/kaggle/working/zoomnest"
 LOGS = f"{OUT}/logs"
 RESULTS = f"{OUT}/results"                # standard result records (commit these)
 SMOKE_DIR = f"{OUT}/smoke"                # smoke run (first scene per dataset): never read by the gates
+SMOKE_DATASETS = [d for d in DATASETS if d != "hiroom"]   # HiRoom passed all 10 arms on 2026-12-01
 WORK = "/tmp/zn_work"
 BENCH = "/tmp/da3bench"
 ZIPS = "/tmp/zips"
@@ -2219,8 +2221,9 @@ def tag_for(m, d, arm, smoke=False):
 def views_path(t):
     return f"{SMOKE_DIR if '_smoke__' in t else OUT}/views_{t}.json"
 
-def arm_modes(arm):
-    return MODES.split() if arm in RECON_ARMS else ["pose"]
+def arm_modes(arm, smoke=False):
+    """The smoke run scores pose only (the harness reconstruction is the released code, already run on every dataset)."""
+    return MODES.split() if arm in RECON_ARMS and not smoke else ["pose"]
 
 def bench_cmd(py, m, d, arm, modes, extra, smoke=False):
     enh, var = ("baseline", "head") if arm == "released_1x" else ("zoomnest", arm)
@@ -2250,7 +2253,7 @@ def _post(items, rec, smoke, workers):
         t0 = time.time()
         for m, d, arm, t in items:
             t1 = time.time()
-            sh(bench_cmd(SCORER, m, d, arm, arm_modes(arm), ["--eval-only", "--fusion-workers", str(workers)],
+            sh(bench_cmd(SCORER, m, d, arm, arm_modes(arm, smoke), ["--eval-only", "--fusion-workers", str(workers)],
                          smoke), f"{LOGS}/{t}__score.log", quiet=True)
             t2 = time.time()
             sh(["python", "scripts/zoomnest_eval.py", "views", *HARNESS, "--tag", t, "--plan", f"{OUT}/plan_{d}.json",
@@ -2304,7 +2307,7 @@ def run_jobs(jobs, smoke=False):
             t = tag_for(m, d, arm, smoke)
             env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(g))
             log = open(f"{LOGS}/{t}__infer.log", "w")
-            procs.append((m, d, arm, t, subprocess.Popen(bench_cmd("python", m, d, arm, arm_modes(arm),
+            procs.append((m, d, arm, t, subprocess.Popen(bench_cmd("python", m, d, arm, arm_modes(arm, smoke),
                                                                    ["--infer-only", "--skip-existing"], smoke),
                                                          stdout=log, stderr=subprocess.STDOUT, env=env)))
             print(f"[GPU {g}] inference: {t}", flush=True)
@@ -2359,7 +2362,7 @@ JOBS = {   # (model, dataset, arm) in priority order; a session that hits its ti
 }
 
 if RUN["smoke"]:
-    run_jobs([("da3-small", d, a) for d in DATASETS for a in Z2_ARMS], smoke=True)
+    run_jobs([("da3-small", d, a) for d in SMOKE_DATASETS for a in Z2_ARMS], smoke=True)
     wait_post()
     print(f"{'dataset':8s} {'arm':15s} {'fine':>8s} {'AbsRel':>7s} {'localCD':>8s} {'AUC30':>6s} {'tokens':>7s} "
           f"{'L2':>3s} {'fb':>3s} {'s':>5s} nest")

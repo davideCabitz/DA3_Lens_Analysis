@@ -244,7 +244,8 @@ def write_ply(path, p: dict):
     means = np.asarray(p["means"], np.float32)
     n = len(means)
     f_dc = np.asarray(p["sh0"], np.float32).reshape(n, 3)
-    f_rest = np.asarray(p["shN"], np.float32).transpose(0, 2, 1).reshape(n, -1)
+    shN = np.asarray(p["shN"], np.float32)                          # (n, k, 3); k = 0 for SH degree 0
+    f_rest = shN.transpose(0, 2, 1).reshape(n, 3 * shN.shape[1])    # explicit size: reshape(n, -1) fails for k = 0
     cols = [means, np.zeros((n, 3), np.float32), f_dc, f_rest, np.asarray(p["opacities"], np.float32).reshape(n, 1),
             np.asarray(p["scales"], np.float32), np.asarray(p["quats"], np.float32)]
     names = ["x", "y", "z", "nx", "ny", "nz", "f_dc_0", "f_dc_1", "f_dc_2"] + \

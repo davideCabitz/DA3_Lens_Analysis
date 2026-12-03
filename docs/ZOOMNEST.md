@@ -459,8 +459,8 @@ them after seeing results):
   - 105 tests passed; Z0 v2 PASS (kept from the resume).
   - Done: HiRoom `released` and `zoomnest_gtcam` (30 scenes), ETH3D `zoomnest_gtcam` (11 scenes).
   - Missing: ETH3D `released`. Its harness scoring stopped at the start of the reconstruction fusion, with no
-    traceback, while two HiRoom inferences ran next to it with 2 fusion workers. Most likely out of RAM. Its ROI
-    metrics never ran, because they ran only after the scoring.
+    traceback, while two HiRoom inferences ran next to it with 2 fusion workers. Exit code -9 (notebook log): the
+    system killed it for lack of RAM. Its ROI metrics never ran, because they ran only after the scoring.
   - Times:
     - inference per pair: ETH3D 8.6 min, HiRoom 14 min;
     - ROI metrics: 24 min (ETH3D `zoomnest_gtcam`), 3-7 min (HiRoom);
@@ -497,3 +497,15 @@ them after seeing results):
       example exact level-2 cameras) would be a new enhancement with its own pre-registration, never a rescue of #5.
     - Tests: 5 new (the labels change no output, the classes sum to the total, exact cameras, own-grid score,
       pooling).
+- **2026-12-02, session 2, fifth attempt (partner's account, resumed from the fourth): Z1 still not decided.**
+  - 110 tests passed (the new repo), but the Kaggle notebook still had the fourth attempt's cells: no fix 9, no part 4c.
+  - ETH3D `released`: inference 4.3 min. Its reconstruction scoring was killed again (exit -9) after 5 of 11 scenes,
+    this time with 1 fusion worker and nothing running next to it. The old cells then skipped its ROI metrics.
+  - ETH3D's reconstruction score has never been computed in this project: `03_eval` scored HiRoom, 7Scenes and DTU
+    only. Inside 31 GB of RAM the released harness' ETH3D fusion does not fit.
+  - **Fix 10 (resource limit; decided before any Z2 result).**
+    - ETH3D is scored for pose only in every arm. Z1 is unaffected: it reads only the ROI metrics.
+    - Z2d's F1 non-inferiority uses HiRoom only: the analysis drops scenes without an F1 value. DTU CD is unchanged.
+    - ETH3D's F1 / CD will be reported as "not computed (RAM)", never estimated.
+  - **Guard:** the notebook's configuration cell checks that its cells match the repo's `notebooks/11_zoomnest.ipynb`
+    (`NB_VERSION`), and stops with "re-import the notebook" otherwise.

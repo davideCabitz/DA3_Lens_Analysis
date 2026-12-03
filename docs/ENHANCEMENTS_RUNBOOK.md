@@ -291,7 +291,9 @@ Plan, hypothesis, novelty and the pre-registered gates: [LENS.md](LENS.md) (cons
 Plan, arms, gates, real-photo criteria: [ZOOMNEST.md](ZOOMNEST.md). The constants (`configs/zoomnest_analysis.yaml`) are
 **frozen**; the notebook prints the config's SHA-256, which must read `e6506c9aacd6`.
 
-1. **Push the repo**, import `notebooks/11_zoomnest.ipynb`, **Accelerator = GPU T4 ×2**, Internet on.
+1. **Push the repo**, import `notebooks/11_zoomnest.ipynb`, **Accelerator = GPU T4 ×2**, Internet on. **After every
+   push, import the notebook again** (File > Import Notebook): the repo is cloned fresh, but the cells are not. The
+   configuration cell stops if its cells do not match the repo's (`NB_VERSION`).
 2. **Session 1: checks, data, plans** (this version of the notebook). Run all with the defaults.
    - **Runs:** unit tests, gate Z0 on the GPU (`parity_da3-small.json`), the downloads, `inspect` and one frozen plan
      per dataset (`plan_hiroom.json`, `plan_dtu.json`, `plan_eth3d.json`).

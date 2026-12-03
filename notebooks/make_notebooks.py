@@ -2064,6 +2064,11 @@ Settings: **GPU T4 ×2** (one works), **Internet on**; ETH3D needs ~25 GB of `/t
     md("### Configuration"),
     code('''import torch, shutil, glob, json, time
 T0 = time.time()
+NB_VERSION = "2026-12-03"   # the cells of this notebook; must match the repo's notebooks/11_zoomnest.ipynb
+_repo_nb = "".join("".join(c["source"]) for c in json.load(open("notebooks/11_zoomnest.ipynb"))["cells"])
+assert f'NB_VERSION = "{NB_VERSION}"' in _repo_nb, (
+    "These notebook cells are older (or newer) than the repo: File > Import Notebook > notebooks/11_zoomnest.ipynb "
+    "from the pushed repo, then set RESUME_FROM / STOP_H again")
 STOP_H = 11.0      # Kaggle cancels a session at 12 h, or when the weekly GPU quota runs out, and then keeps NO output.
                    # Past STOP_H (hours from here) nothing new starts and a running step is stopped, so the save cell
                    # always runs. Set it to min(11, GPU quota left - 0.5); resume with RESUME_FROM
@@ -2073,7 +2078,8 @@ RUN = {"tests": True, "parity": True, "data": True, "inspect": False, "protocol"
 MAX_SCENES = 0                            # 0 = all scenes (the gates need every scene)
 RESUME_FROM = ""                          # output root of an earlier session (Add Input > Your Work > "Copy path")
 KEEP_EXPORTS = False                      # harness exports are deleted once their ROI metrics are written
-RECON_ARMS = ["released", "zoomnest"]     # also scored by the harness reconstruction (Z2d: F1, DTU CD; ~3 min per scene).
+RECON_ARMS = ["released", "zoomnest"]     # also scored by the harness reconstruction (Z2d: F1, DTU CD; ~3 min per scene;
+                                          # HiRoom and DTU only: ETH3D's does not fit in 31 GB RAM, fix 10).
                                           # released_1x = the paper protocol, whose F1 / CD the baseline (03_eval) has
 Z2_ARMS = ["released", "zoomnest_gtcam", "zoomnest", "zoomnest_x2", "released_hi", "fuse_only", "zoomnest_view",
            "zoomnest_mono", "zoomnest_mixed", "released_1x"]
@@ -2240,10 +2246,11 @@ def arm_done(m, d, arm, kind=""):
     t = tag_for(m, d, arm, kind)
     return is_done(views_path(t)) and (kind == "diag" or is_done(record_path(t, arm)))
 
-def arm_modes(arm, kind=""):
+def arm_modes(arm, d, kind=""):
     """Only gate runs score the harness reconstruction (smoke: pose only, the reconstruction is the released code;
-    diagnostic: the harness never scores it)."""
-    return MODES.split() if arm in RECON_ARMS and not kind else ["pose"]
+    diagnostic: the harness never scores it), and never on ETH3D: its reconstruction scoring does not fit in Kaggle's
+    31 GB (killed twice, 2026-12-01 / 02, the second time with one fusion worker and nothing else running; fix 10)."""
+    return MODES.split() if arm in RECON_ARMS and not kind and d != "eth3d" else ["pose"]
 
 def bench_cmd(py, m, d, arm, modes, extra, kind=""):
     enh, var = ("baseline", "head") if arm == "released_1x" else ("zoomnest", arm)
@@ -2279,7 +2286,7 @@ def _post(items, rec, kind, workers):
             t1 = time.time()
             if kind != "diag":                     # the diagnostic needs only the exports
                 try:
-                    sh(bench_cmd(SCORER, m, d, arm, arm_modes(arm, kind), ["--eval-only", "--fusion-workers",
+                    sh(bench_cmd(SCORER, m, d, arm, arm_modes(arm, d, kind), ["--eval-only", "--fusion-workers",
                                                                            str(workers)], kind),
                        f"{LOGS}/{t}__score.log", quiet=True)
                 except OutOfTime:
@@ -2351,7 +2358,7 @@ def run_jobs(jobs, kind=""):
             t = tag_for(m, d, arm, kind)
             env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(g))
             log = open(f"{LOGS}/{t}__infer.log", "w")
-            procs.append((m, d, arm, t, subprocess.Popen(bench_cmd("python", m, d, arm, arm_modes(arm, kind),
+            procs.append((m, d, arm, t, subprocess.Popen(bench_cmd("python", m, d, arm, arm_modes(arm, d, kind),
                                                                    ["--infer-only", "--skip-existing"], kind),
                                                          stdout=log, stderr=subprocess.STDOUT, env=env)))
             print(f"[GPU {g}] inference: {t}", flush=True)

@@ -129,8 +129,9 @@ Top 3 from the multi-agent study (docs/da3_enhancement_report.md §4–5). Run t
         budget, background scoring, runs by importance, timing.json
   - [x] session 2, third attempt (2026-12-01): stopped at the 11 h budget in the DTU smoke (region metric 1-3 h per
         scene; fix 8). Smoke: level-2 arms worse than released on HiRoom and DTU scan1 (also with GT cameras)
-  - [x] session 2, fourth attempt (2026-12-01 / 02, resumed): Z1 HiRoom half done, ETH3D `released` scoring died
-        (likely RAM; fix 9). HiRoom alone: `zoomnest_gtcam` / `released` 1.15 [1.07, 1.24], worse in 28 / 30 scenes;
+  - [x] session 2, fourth attempt (2026-12-01 / 02, resumed): Z1 HiRoom half done, ETH3D `released` scoring killed
+        (out of RAM, exit -9; fix 9). Fifth attempt (partner, old notebook cells): killed again with 1 worker
+        -> fix 10: ETH3D pose only (ZOOMNEST.md §14); `NB_VERSION` guard. HiRoom alone: `zoomnest_gtcam` / `released` 1.15 [1.07, 1.24], worse in 28 / 30 scenes;
         frames whose depth level 2 replaced: block +41%, per-view +20%. Post-hoc diagnostic added (ZOOMNEST.md §14)
   - [!] `11_zoomnest` again on the partner's account (RESUME_FROM = the fourth attempt's output): ETH3D `released`
         -> Z1 (stop on FAIL); diagnostic (part 4c, also after a FAIL); if Z1 does not fail: Z2-Z4, Z5, descriptive.

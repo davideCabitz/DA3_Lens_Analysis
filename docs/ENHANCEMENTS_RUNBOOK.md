@@ -329,6 +329,36 @@ Plan, arms, gates, real-photo criteria: [ZOOMNEST.md](ZOOMNEST.md). The constant
      Copy `zoomnest/results/*` into `experiments/results/` and commit.
 4. **Later:** the Fountain_Zoom photo demo (R1–R4) arrives with the next version of the notebook.
 
+## 3e. Run `12_zoom_gs` and `13_zoom_mvs` (demos 3a / 3b after #5; not enhancements)
+
+What they test and what can be claimed: [ZOOM_DETAIL.md](ZOOM_DETAIL.md). Both use the Fountain_Zoom photos and the
+hold-out fixed on 2026-11-30 (IMG_4877 / IMG_4883 at 2×, plus their 0.5× partners). They are independent: run them at
+the same time.
+
+1. **Setup.** Push the repo, then for each notebook:
+   - import `notebooks/12_zoom_gs.ipynb` or `notebooks/13_zoom_mvs.ipynb`;
+   - Accelerator = **GPU T4 ×2**, Internet on;
+   - Add Input: the Fountain_Zoom photo dataset. `PHOTOS = ""` finds the folder that holds IMG_4877.
+
+   If Kaggle refuses a second GPU session on one account, the project partner runs the other notebook on their
+   account. After every push, import the notebooks again: the `NB_VERSION` check stops cells that do not match the repo.
+2. **Run.** Save Version → Save & Run All (Commit). Defaults:
+   - **12:** DA3-Large `orient`, 15k steps, arms `gs_da3`, `gs_da3_nozoom`, `gs_colmap`, `da3_points`, then a video.
+     About 2.5–3.5 h; the first ~10 min compile gsplat's CUDA kernels.
+   - **13:** DA3-Large `orient`, PatchMatch at 1600 px, arms `mvs`, `mvs_nozoom`, `da3`, `da3_nozoom`. About 1.5–2 h.
+     If `pycolmap-cuda12` has no CUDA build for Python 3.13, the notebook builds a Python 3.12 side environment for
+     COLMAP by itself (~3 min).
+3. **If a session stops.** Each notebook stops itself at 11 h (`STOP_H`) and saves. A failed step is reported with its
+   log tail; the steps that need it are skipped and the others go on. To resume: attach that version's output, set
+   `RESUME_FROM` and Run All; finished steps are skipped.
+4. **Send:**
+   - `zoom_gs_results.zip` and `zoom_mvs_results.zip`: summaries, panels, per-view scores, `train.json` / `dense.json`,
+     logs;
+   - for a visual check, optionally: `zoom_gs/report/flythrough.mp4`, `zoom_mvs/report/aligned/*.ply`, or an arm's
+     `gaussians.ply` (any 3DGS viewer).
+
+   There are no `da3-result/1` records: these are demos, not Sec. 6 runs.
+
 ## 4. Save the results (needed for 09)
 
 - Download the zip from the notebook output: `self_audit_results.zip` (05) or

@@ -1,5 +1,5 @@
 """Generate the thin Kaggle notebooks (00_setup ... 04_demo_export, 05_self_audit, 06_foveated, 07_lora (+ _colab),
-09_compare_all, 10_lens) from the cell lists below.
+09_compare_all, 10_lens, 11_zoomnest, 12_zoom_gs, 13_zoom_mvs) from the cell lists below.
 
 All logic lives in src/ and scripts/; notebooks only clone the repo, install pinned deps, attach
 inputs and call scripts. Re-run `python notebooks/make_notebooks.py` after editing this file.
@@ -2515,6 +2515,383 @@ time budget is resumed from it. At the end: copy `zoomnest/results/*` into `expe
     code('''!cd /kaggle/working && rm -f zoomnest_results.zip && zip -qr zoomnest_results.zip zoomnest && ls -la zoomnest_results.zip'''),
 ]
 NOTEBOOKS["11_zoomnest"] = ZOOMNEST_NOTEBOOK
+
+
+# ----------------------------------------------------------------------------- 12_zoom_gs / 13_zoom_mvs (demos 3a / 3b)
+# After #5: do the zoomed photos add detail OUTSIDE DA3, with DA3 as the start? Demos, not DA3 enhancements
+# (docs/ZOOM_DETAIL.md). Both notebooks share the photo preparation and this small job runner (one job per GPU at a
+# time + CPU jobs, dependencies, the session's time budget, finished steps skipped on resume).
+_ZD_COMMON = r'''
+def is_done(path):
+    """A finished step: a complete JSON file, or any other non-empty file."""
+    try:
+        if str(path).endswith(".json"):
+            json.load(open(path)); return True
+        return os.path.getsize(path) > 0
+    except Exception:
+        return False
+
+class OutOfTime(Exception):
+    pass
+
+def hours():
+    return (time.time() - T0) / 3600
+
+def left_s():
+    return max(0.0, STOP_H * 3600 - (time.time() - T0))
+
+def sh(cmd, log, show=15):
+    """Run one command now (output in `log`, its last `show` lines shown; 0 = all); stops if it fails or at STOP_H."""
+    try:
+        with open(log, "w") as f:
+            p = subprocess.run([str(c) for c in cmd], stdout=f, stderr=subprocess.STDOUT, timeout=left_s() + 1)
+    except subprocess.TimeoutExpired:
+        raise OutOfTime(f"stopped at the time budget ({hours():.2f} h): {log}")
+    lines = open(log).read().splitlines()
+    print("\n".join(lines[-show:] if show else lines))
+    assert p.returncode == 0, f"failed (exit {p.returncode}): see {log}"
+
+class Job:
+    """One step: `cmd` (a list, or a function returning it at launch), finished when `done` exists. gpu=True: runs on
+    one GPU (CUDA_VISIBLE_DEVICES); else in a CPU slot. `after`: names of the jobs that must have finished first."""
+    def __init__(self, name, cmd, done, gpu=True, after=()):
+        self.name, self.cmd, self.done, self.gpu, self.after = name, cmd, done, gpu, tuple(after)
+
+def run_jobs(jobs, cpu_slots=2):
+    """Run the unfinished jobs in list order, one per GPU at a time (+ `cpu_slots` CPU jobs), after their dependencies.
+    A failed job is reported (log tail) and the jobs needing it are skipped. Returns the failed names.
+    At STOP_H the running jobs are stopped and OutOfTime is raised (finished jobs are kept: resume next session)."""
+    by = {j.name: j for j in jobs}
+    pending = []
+    for j in jobs:
+        if is_done(j.done):
+            print(f"done earlier: {j.name}")
+        else:
+            pending.append(j)
+    running, failed = {}, []
+    while pending or running:
+        for name, (p, slot, j, f) in list(running.items()):
+            if p.poll() is None:
+                continue
+            f.close()
+            del running[name]
+            ok = p.returncode == 0 and is_done(j.done)
+            print(f"[{hours():.2f} h] " + ("finished" if ok else f"FAILED (exit {p.returncode})") + f": {name}")
+            if not ok:
+                print("\n".join(open(f"{LOGS}/{name}.log").read().splitlines()[-20:]))
+                failed.append(name)
+        if left_s() < 30:
+            for p, _, _, _ in running.values():
+                p.terminate()
+            raise OutOfTime(f"time budget reached at {hours():.2f} h; unfinished: "
+                            f"{list(running) + [j.name for j in pending]}")
+        busy = {slot for p, slot, j, f in running.values() if j.gpu}
+        n_cpu = sum(not j.gpu for p, slot, j, f in running.values())
+        for j in list(pending):
+            deps = [by[d] for d in j.after if d in by]
+            if any(d.name in failed for d in deps):
+                pending.remove(j)
+                failed.append(j.name)
+                print(f"skipped (a step it needs failed): {j.name}")
+                continue
+            if not all(is_done(d.done) for d in deps):
+                continue
+            env = dict(os.environ)
+            if j.gpu:
+                free = [g for g in range(NGPU) if g not in busy]
+                if not free:
+                    continue
+                slot = free[0]
+                busy.add(slot)
+                env["CUDA_VISIBLE_DEVICES"] = str(slot)
+            else:
+                if n_cpu >= cpu_slots:
+                    continue
+                slot = None
+                n_cpu += 1
+            cmd = [str(c) for c in (j.cmd() if callable(j.cmd) else j.cmd)]
+            f = open(f"{LOGS}/{j.name}.log", "w")
+            running[j.name] = (subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT, env=env), slot, j, f)
+            pending.remove(j)
+            print(f"[{hours():.2f} h] started {j.name}" + (f" on GPU {slot}" if j.gpu else " (CPU)"), flush=True)
+        time.sleep(5)
+    return failed'''
+
+
+def _zd_config(nb: str, out: str, extra: str) -> str:
+    """Configuration cell of notebooks 12 / 13: version guard, settings, resume, photo folder, the runner."""
+    return r'''import torch, json, glob, time, subprocess
+from IPython.display import Image, Markdown, display
+T0 = time.time()
+NB_VERSION = "2026-12-03"   # the cells of this notebook; must match the repo's notebooks/__NB__.ipynb
+_repo_nb = "".join("".join(c["source"]) for c in json.load(open("notebooks/__NB__.ipynb"))["cells"])
+assert f'NB_VERSION = "{NB_VERSION}"' in _repo_nb, (
+    "These notebook cells are older (or newer) than the repo: File > Import Notebook > notebooks/__NB__.ipynb")
+STOP_H = 11.0          # Kaggle cancels a session at 12 h and then keeps NO output: past STOP_H (hours from here) nothing
+                       # new starts and running steps are stopped, so the save cell always runs. Resume with RESUME_FROM
+PHOTOS = ""            # the Fountain_Zoom photos (46 iPhone JPEGs with EXIF); "" = the folder under /kaggle/input
+                       # that holds IMG_4877 (Add Input > your Fountain_Zoom dataset)
+MODEL = "da3-large"    # DA3 start, released weights (Large: the best cameras on these photos, LENS.md §10; CC BY-NC)
+DA3_MODE = "orient"    # "orient" = every photo at 504 px, native aspect (the released pass); "lens" = P1 (LENS.md)
+MAX_SIZE = 1600        # working copies: longest side in pixels (= training / MVS / test resolution)
+__EXTRA__
+RESUME_FROM = ""       # output of an earlier session of this notebook (Add Input > Your Work > "Copy path")
+OUT = "__OUT__"
+WORK = "/tmp/zoomdetail"   # prepared photos: re-made every session (deterministic), never in the output
+LOGS = f"{OUT}/logs"
+PY = sys.executable
+Z = "scripts/zoom_detail.py"
+NGPU = max(1, torch.cuda.device_count())
+D = lambda *p: os.path.join(OUT, *p)
+os.makedirs(LOGS, exist_ok=True)
+if RESUME_FROM:
+    assert os.path.exists(RESUME_FROM), f"RESUME_FROM not found: {RESUME_FROM}"
+    _src = f"{RESUME_FROM}/{os.path.basename(OUT)}" if os.path.exists(f"{RESUME_FROM}/{os.path.basename(OUT)}") else RESUME_FROM
+    !cp -rn {_src}/* {OUT}/
+if not PHOTOS:
+    _hits = sorted(glob.glob("/kaggle/input/**/IMG_4877.*", recursive=True))
+    assert _hits, "no IMG_4877 under /kaggle/input: attach the Fountain_Zoom photos (Add Input) or set PHOTOS"
+    PHOTOS = os.path.dirname(_hits[0])
+print("photos:", PHOTOS, "| GPUs:", NGPU, "| model:", MODEL, DA3_MODE, "| time budget", STOP_H, "h")
+OUT_OF_TIME = False
+'''.replace("__NB__", nb).replace("__OUT__", out).replace("__EXTRA__", extra.strip("\n")) + _ZD_COMMON
+
+
+_ZD_PREPARE_MD = """### Photos: working copies, EXIF intrinsics, the fixed hold-out
+Every photo is oriented, downscaled to `MAX_SIZE` on its longest side and saved as PNG (also the ground truth of the
+test views). Intrinsics from EXIF (`FocalLengthIn35mmFilm`, principal point at the centre), held fixed everywhere.
+Held out (fixed 2026-11-30, never trained on): the 2× photos **IMG_4877**, **IMG_4883** (the test views) and their
+same-spot 0.5× partners IMG_4878, IMG_4884. Subsets: `train` = the other 42 photos, `nozoom` = `train` without its 2×
+photos (38), `all` = 46 (evaluation cameras only)."""
+
+_ZD_PREPARE = r'''sh([PY, Z, "prepare", "--photos", PHOTOS, "--work", WORK, "--max-size", MAX_SIZE], f"{LOGS}/prepare.log", show=0)'''
+
+_ZD_SAVE_MD = """### Save
+The whole `{out}/` folder is this version's output (resume: attach it, set `RESUME_FROM`, Run All). Send
+`{out}_results.zip` (summaries, panels, per-view scores, logs; no point clouds / Gaussians: those stay downloadable in
+the output)."""
+
+ZOOM_GS_NOTEBOOK = [
+    md("""# 12 · Demo 3a: Gaussian Splatting started from DA3, with / without the zoomed photos
+**Not an enhancement of DA3** (#5 ZoomNest closed at gate Z1: DA3 itself turns no extra pixels into finer depth).
+Question: do the zoomed photos add detail **outside** DA3 when DA3 gives the start (cameras + points)? Standard 3D
+Gaussian Splatting (gsplat) on the Fountain_Zoom photos. Released DA3 weights run by us: setting **[official]**.
+Plan, metrics, what can be claimed: `docs/ZOOM_DETAIL.md`. Runs in parallel with `13_zoom_mvs` (demo 3b).
+
+| arm | start (cameras + points) | trained on |
+|---|---|---|
+| `gs_da3` | DA3 on the 42 training photos | 42 photos (34 × 1×, 4 × 2×, 4 × 0.5×) |
+| `gs_da3_nozoom` | DA3 on the 38 non-zoomed photos | 38 photos (no 2×) |
+| `gs_colmap` | COLMAP SfM on the 42 photos (EXIF focal fixed) | 42 photos |
+| `da3_points` | DA3's points as Gaussians, no training | (reference) |
+
+Same recipe for every trained arm (15k steps, gsplat's densification, anti-aliased rasterisation, per-photo camera
+refinement). **Test:** the held-out 2× photos IMG_4877 / IMG_4883 (+ the 0.5× IMG_4878 / IMG_4884): COLMAP on all 46
+photos gives their cameras, aligned into each arm (Sim(3) on the shared training cameras), then refined with the
+Gaussians frozen; PSNR / SSIM / LPIPS. 2 test views: descriptive, no statistics.
+
+| step | time (2× T4) |
+|---|---|
+| install, gsplat CUDA compile (once), tests | ~15-20 min |
+| photos; COLMAP SfM `all` + `train` (CPU, background) ‖ DA3 passes (GPU) | ~20 min |
+| 3 trainings, 2 at a time (+ `da3_points`), test views | ~1.5-2.5 h |
+| report, panels, fly-through video | ~5 min |
+
+Settings: **GPU T4 ×2** (one works, slower), **Internet on**, the Fountain_Zoom photos attached as input."""),
+    code(SETUP),
+    md("### Configuration"),
+    code(_zd_config("12_zoom_gs", "/kaggle/working/zoom_gs", r'''
+STEPS = 15000          # 3DGS iterations of every trained arm
+ARMS = ["gs_da3", "gs_da3_nozoom", "gs_colmap", "da3_points"]
+VIDEO = True           # fly-through along the 1x photos into a held-out 2x view, every arm side by side
+''')),
+    md("""### Install: gsplat (CUDA kernels compiled once, here), LPIPS, pycolmap (CPU); unit tests
+gsplat compiles its CUDA kernels on first use (~10 min, only for this GPU's architecture); the training processes
+reuse the compiled kernels. The tests include a short gsplat training on the GPU."""),
+    code(r'''os.environ.setdefault("CUDA_HOME", "/usr/local/cuda")
+os.environ["PATH"] = f"{os.environ['CUDA_HOME']}/bin:" + os.environ["PATH"]
+_cap = torch.cuda.get_device_capability(0)
+os.environ["TORCH_CUDA_ARCH_LIST"] = f"{_cap[0]}.{_cap[1]}"   # compile for this GPU only (T4: 7.5)
+os.environ["MAX_JOBS"] = str(os.cpu_count() or 4)
+!nvcc --version | tail -1
+!pip install -q ninja jaxtyping rich lpips pycolmap gsplat
+t = time.time()
+import gsplat
+from gsplat import rasterization
+_K = torch.tensor([[[50.0, 0, 32], [0, 50.0, 32], [0, 0, 1]]], device="cuda")
+_img, _alpha, _ = rasterization(torch.tensor([[0.0, 0.0, 3.0]], device="cuda"), torch.tensor([[1.0, 0, 0, 0]], device="cuda"),
+                                torch.full((1, 3), 0.1, device="cuda"), torch.ones(1, device="cuda"),
+                                torch.ones(1, 3, device="cuda"), torch.eye(4, device="cuda")[None], _K, 64, 64)
+print(f"gsplat {gsplat.__version__}: CUDA kernels ready in {time.time() - t:.0f} s (centre alpha {float(_alpha[0, 32, 32, 0]):.2f})")
+import lpips
+lpips.LPIPS(net="alex", verbose=False)   # the AlexNet weights, downloaded once
+del _img, _alpha
+torch.cuda.empty_cache()
+sh([PY, "-m", "pytest", "-q", "tests/test_zoomdetail.py"], f"{LOGS}/pytest.log", show=5)'''),
+    md(_ZD_PREPARE_MD),
+    code(_ZD_PREPARE),
+    md("""### Run: COLMAP SfM, DA3 passes, the trainings, the test views
+One job per GPU at a time; SfM on the CPU in the background. `sfm_all` (all 46 photos) only gives the test views'
+start cameras. `--max-minutes` stops a training early only if the session's budget runs out (then `steps_done` <
+`STEPS` in the report). Finished jobs are skipped when resumed."""),
+    code(r'''TRAIN_ARGS = {
+    "gs_da3": (["--subset", "train", "--init", f"da3:{D('da3_train')}", "--steps", STEPS], ["da3_train"]),
+    "gs_da3_nozoom": (["--subset", "nozoom", "--init", f"da3:{D('da3_nozoom')}", "--steps", STEPS], ["da3_nozoom"]),
+    "gs_colmap": (["--subset", "train", "--init", f"colmap:{D('sfm_train')}", "--steps", STEPS], ["sfm_train"]),
+    "da3_points": (["--subset", "train", "--init", f"da3:{D('da3_train')}", "--steps", 0, "--sh-degree", 0,
+                    "--init-opacity", 0.9, "--max-init", 3_000_000], ["da3_train"]),
+}
+jobs = [Job(f"sfm_{s}", [PY, Z, "sfm", "--work", WORK, "--subset", s, "--out", D(f"sfm_{s}")],
+            D(f"sfm_{s}", "model.json"), gpu=False) for s in ("train", "all")]
+jobs += [Job(f"da3_{s}", [PY, Z, "da3", "--work", WORK, "--subset", s, "--out", D(f"da3_{s}"), "--weights",
+                          f"official:{MODEL}", "--mode", DA3_MODE], D(f"da3_{s}", "cameras.json")) for s in ("train", "nozoom")]
+for arm in ARMS:
+    args, deps = TRAIN_ARGS[arm]
+    jobs.append(Job(f"train_{arm}", lambda args=args, arm=arm: [PY, Z, "gs-train", "--work", WORK, *args, "--out", D(arm),
+                                                                "--max-minutes", f"{max(10.0, left_s() / 60 - 45):.0f}"],
+                    D(arm, "train.json"), after=deps))
+    jobs.append(Job(f"eval_{arm}", [PY, Z, "gs-eval", "--work", WORK, "--arm-dir", D(arm), "--eval-sfm", D("sfm_all")],
+                    D(arm, "eval", "eval.json"), after=[f"train_{arm}", "sfm_all"]))
+try:
+    FAILED = run_jobs(jobs)
+except OutOfTime as e:
+    OUT_OF_TIME, FAILED = True, []
+    print("NOT FINISHED:", e)
+for s in ("all", "train"):
+    if is_done(D(f"sfm_{s}", "model.json")):
+        m = json.load(open(D(f"sfm_{s}", "model.json")))
+        print(f"COLMAP {s}: {m['registered']} / {m['total']} photos registered, unregistered {m['unregistered']}")
+for s in ("train", "nozoom"):
+    if is_done(D(f"da3_{s}", "cameras.json")):
+        c = json.load(open(D(f"da3_{s}", "cameras.json")))
+        print(f"DA3 {s}: {len(c['stems'])} photos, {c['points']} points, {c['forward_s']:.0f} s")
+print("failed:", FAILED or "none", f"| {hours():.2f} h")'''),
+    md("""### Report: scores on the held-out photos, panels (photo | arms, full view and centre crop), video"""),
+    code(r'''ARM_ARGS = [f"{a}={D(a)}" for a in ARMS if is_done(D(a, "eval", "eval.json"))]
+if ARM_ARGS and left_s() > 120:          # the report takes ~1 min; without time left the save cell still runs
+    sh([PY, Z, "gs-report", "--work", WORK, "--arm", *ARM_ARGS, "--out", D("report")], f"{LOGS}/report.log", show=1)
+    display(Markdown(open(D("report", "summary.md")).read()))
+    for p in sorted(glob.glob(D("report", "panel_*.png"))):
+        print(os.path.basename(p))
+        display(Image(p, width=1400))
+    if VIDEO and left_s() > 900:
+        sh([PY, Z, "gs-video", "--work", WORK, "--arm", *ARM_ARGS, "--out", D("report", "flythrough.mp4"),
+            "--width", 480], f"{LOGS}/video.log", show=3)
+else:
+    print("no evaluated arm yet" if not ARM_ARGS else "no time left in this session: report next session")'''),
+    md(_ZD_SAVE_MD.format(out="zoom_gs")),
+    code(r'''!cd /kaggle/working && rm -f zoom_gs_results.zip && zip -qr zoom_gs_results.zip zoom_gs -x "*.ply" "*.npz" "*.db" "*/sparse/*" "*/model/*" && ls -la zoom_gs_results.zip
+!du -sh /kaggle/working/zoom_gs'''),
+]
+NOTEBOOKS["12_zoom_gs"] = ZOOM_GS_NOTEBOOK
+
+ZOOM_MVS_NOTEBOOK = [
+    md("""# 13 · Demo 3b: COLMAP multi-view stereo with / without the zoomed photos, vs DA3's point cloud
+**Not an enhancement of DA3** (#5 ZoomNest closed at gate Z1). Question: does classical multi-view stereo on the
+full-resolution photos turn the zoomed photos into finer geometry, and how does that compare with DA3's own cloud?
+Released DA3 weights run by us: setting **[official]**. Plan, metric, what can be claimed: `docs/ZOOM_DETAIL.md` §4.
+Runs in parallel with `12_zoom_gs` (demo 3a).
+
+| arm | geometry | photos |
+|---|---|---|
+| `mvs` | COLMAP SfM (EXIF focal fixed) + PatchMatch stereo + fusion | 42 training photos (with the 2×) |
+| `mvs_nozoom` | the same | 38 (no 2×) |
+| `da3` | DA3's depth maps as points (conf. ≥ median) | 42 |
+| `da3_nozoom` | the same | 38 |
+
+**Test, without ground truth (warp test):** every arm's points, aligned into the frame of COLMAP on all 46 photos, are
+rendered into the held-out 2× photos IMG_4877 / IMG_4883; the 4 training photos that see most of the same points are
+warped into them through that geometry (visibility-tested). Error = 1 − SSIM (grey, 7 × 7) against the real photo,
+on the pixels every arm covers: the better the geometry, the better the warped photo lines up. Plus point density in
+the detail region. Descriptive (2 views × 4 sources).
+
+| step | time (2× T4) |
+|---|---|
+| pycolmap with CUDA (else a Python 3.12 side environment), tests | ~5-10 min |
+| photos; SfM `train` / `nozoom` / `all`; DA3 passes | ~20 min |
+| PatchMatch stereo + fusion, `train` ‖ `nozoom` on the two GPUs | ~45-90 min |
+| warp test, panels | ~10 min |
+
+Settings: **GPU T4 ×2** (one works, slower), **Internet on**, the Fountain_Zoom photos attached as input."""),
+    code(SETUP),
+    md("### Configuration"),
+    code(_zd_config("13_zoom_mvs", "/kaggle/working/zoom_mvs", r'''
+MAX_IMAGE_SIZE = -1    # PatchMatch resolution (-1 = MAX_SIZE, the prepared photos)
+MESH = False           # also Poisson meshes of the MVS clouds (CPU, 10-30 min each; for Blender only, never scored)
+SOURCES = 4            # training photos warped into each held-out photo
+''')),
+    md("""### Install: pycolmap with CUDA (PatchMatch stereo needs it); unit tests
+`pycolmap-cuda12` in this Python; if it has no CUDA build here, a Python 3.12 side environment runs COLMAP (SfM and
+stereo) and everything else stays in this Python."""),
+    code(r'''def colmap_cuda(py):
+    r = subprocess.run([py, "-c", "import pycolmap; print(pycolmap.__version__, bool(pycolmap.has_cuda))"],
+                       capture_output=True, text=True)
+    print(f"{py}: pycolmap", r.stdout.strip() or r.stderr.strip()[-400:])
+    return r.returncode == 0 and r.stdout.strip().endswith("True")
+
+COLMAP_PY = PY
+!pip uninstall -q -y pycolmap 2>/dev/null
+!pip install -q pycolmap-cuda12
+if not colmap_cuda(COLMAP_PY):
+    print("no CUDA pycolmap for this Python: Python 3.12 side environment for COLMAP (~3 min)")
+    COLMAP_PY = "/tmp/py312cm/bin/python"
+    !pip install -q uv
+    !uv python install 3.12
+    if not os.path.exists(COLMAP_PY):
+        !uv venv /tmp/py312cm --python 3.12
+    !uv pip install -q --python {COLMAP_PY} torch --index-url https://download.pytorch.org/whl/cpu
+    !uv pip install -q --python {COLMAP_PY} numpy scipy opencv-python-headless pillow plyfile einops safetensors omegaconf PyYAML huggingface_hub pycolmap-cuda12
+    assert colmap_cuda(COLMAP_PY), "no CUDA build of pycolmap in either Python: PatchMatch cannot run. Send this cell's output."
+print("COLMAP runs in:", COLMAP_PY)
+sh([PY, "-m", "pytest", "-q", "tests/test_zoomdetail.py"], f"{LOGS}/pytest.log", show=5)'''),
+    md(_ZD_PREPARE_MD),
+    code(_ZD_PREPARE),
+    md("""### Run: SfM (CPU slots; COLMAP's SIFT may use the GPUs), DA3 passes, PatchMatch stereo + fusion
+`train` and `nozoom` are each reconstructed from their own SfM (the photos an arm may use, nothing else). The stereo
+workspaces (image copies, depth maps) live in `/tmp` and are deleted after fusion; `fused.ply` stays."""),
+    code(r'''jobs = [Job(f"sfm_{s}", [COLMAP_PY, Z, "sfm", "--work", WORK, "--subset", s, "--out", D(f"sfm_{s}")],
+            D(f"sfm_{s}", "model.json"), gpu=False) for s in ("train", "nozoom", "all")]
+jobs += [Job(f"da3_{s}", [PY, Z, "da3", "--work", WORK, "--subset", s, "--out", D(f"da3_{s}"), "--weights",
+                          f"official:{MODEL}", "--mode", DA3_MODE], D(f"da3_{s}", "cameras.json")) for s in ("train", "nozoom")]
+jobs += [Job(f"mvs_{s}", [COLMAP_PY, Z, "dense", "--sfm", D(f"sfm_{s}"), "--out", D(f"mvs_{s}"), "--workspace",
+                          f"/tmp/mvs_{s}", "--max-image-size", MAX_IMAGE_SIZE, *(["--poisson"] if MESH else [])],
+             D(f"mvs_{s}", "dense.json"), after=[f"sfm_{s}"]) for s in ("train", "nozoom")]
+try:
+    FAILED = run_jobs(jobs)
+except OutOfTime as e:
+    OUT_OF_TIME, FAILED = True, []
+    print("NOT FINISHED:", e)
+for s in ("train", "nozoom", "all"):
+    if is_done(D(f"sfm_{s}", "model.json")):
+        m = json.load(open(D(f"sfm_{s}", "model.json")))
+        print(f"COLMAP {s}: {m['registered']} / {m['total']} photos registered, unregistered {m['unregistered']}, "
+              f"pycolmap {m['pycolmap']} (CUDA {m['cuda']})")
+for s in ("train", "nozoom"):
+    if is_done(D(f"mvs_{s}", "dense.json")):
+        d = json.load(open(D(f"mvs_{s}", "dense.json")))
+        print(f"MVS {s}: {d['points']} fused points, {d['time_s']}")
+print("failed:", FAILED or "none", f"| {hours():.2f} h")'''),
+    md("""### Warp test on the held-out 2× photos, panels (photo | each arm's points rendered | centre crops | depth)
+`report/aligned/<arm>.ply`: every arm in the same frame (COLMAP on all photos), for MeshLab / Blender."""),
+    code(r'''ARMS = {"mvs": f"mvs:{D('mvs_train')}", "mvs_nozoom": f"mvs:{D('mvs_nozoom')}",
+        "da3": f"da3:{D('da3_train')}", "da3_nozoom": f"da3:{D('da3_nozoom')}"}
+ready = {"mvs": D("mvs_train", "dense.json"), "mvs_nozoom": D("mvs_nozoom", "dense.json"),
+         "da3": D("da3_train", "cameras.json"), "da3_nozoom": D("da3_nozoom", "cameras.json")}
+ARM_ARGS = [f"{a}={s}" for a, s in ARMS.items() if is_done(ready[a])]
+if ARM_ARGS and is_done(D("sfm_all", "model.json")) and left_s() > 1200:   # ~10 min; else the save cell still runs
+    sh([PY, Z, "mvs-eval", "--work", WORK, "--eval-sfm", D("sfm_all"), "--arm", *ARM_ARGS, "--out", D("report"),
+        "--sources", SOURCES], f"{LOGS}/mvs_eval.log", show=12)
+    display(Markdown(open(D("report", "summary.md")).read()))
+    for p in sorted(glob.glob(D("report", "panel_*.png"))):
+        print(os.path.basename(p))
+        display(Image(p, width=1400))
+else:
+    print("not ready: arms", ARM_ARGS, "| evaluation model", is_done(D("sfm_all", "model.json")))'''),
+    md(_ZD_SAVE_MD.format(out="zoom_mvs")),
+    code(r'''!cd /kaggle/working && rm -f zoom_mvs_results.zip && zip -qr zoom_mvs_results.zip zoom_mvs -x "*.ply" "*.npz" "*.db" "*/sparse/*" "*/model/*" && ls -la zoom_mvs_results.zip
+!du -sh /kaggle/working/zoom_mvs'''),
+]
+NOTEBOOKS["13_zoom_mvs"] = ZOOM_MVS_NOTEBOOK
 
 
 def main():

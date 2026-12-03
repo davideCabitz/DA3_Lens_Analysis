@@ -1,0 +1,221 @@
+"""Unit tests of the zoom-detail demos (src/da3/zoomdetail, docs/ZOOM_DETAIL.md).
+
+CPU tests for every pure function; one GPU test runs a short gsplat training end to end (skipped without a GPU or
+gsplat, i.e. it runs in notebook 12 after gsplat is compiled). pycolmap is exercised by the notebooks themselves.
+"""
+
+import numpy as np
+import pytest
+import torch
+
+from da3.zoomdetail import geom, gs, photos, warp
+from da3.zoomdetail.imagemetrics import psnr, ssim
+
+
+def _rot(rng):
+    from scipy.spatial.transform import Rotation
+
+    return Rotation.random(random_state=int(rng.integers(1 << 30))).as_matrix()
+
+
+def _cams(n, rng):
+    out = []
+    for _ in range(n):
+        T = np.eye(4)
+        T[:3, :3] = _rot(rng)
+        T[:3, 3] = rng.normal(size=3)
+        out.append(T)
+    return np.stack(out)
+
+
+# ----------------------------------------------------------------------------- photo set
+def test_dominant_focal_and_subsets():
+    f35 = [24] * 10 + [48] * 3 + [14] * 3
+    assert photos.dominant_focal(f35) == pytest.approx(24)
+    stems = [f"IMG_{i}" for i in range(16)]
+    zoom = [f / 24 for f in f35]
+    sub = photos.photo_subsets(stems, zoom, holdout=("IMG_10", "IMG_13"), targets=("IMG_10",))
+    assert "IMG_10" not in sub["train"] and "IMG_13" not in sub["train"]
+    assert len(sub["train"]) == 14 and len(sub["nozoom"]) == 12          # minus the 2 remaining 2x photos
+    assert set(sub["nozoom"]) < set(sub["train"])
+    assert all(zoom[stems.index(s)] < photos.ZOOMED for s in sub["nozoom"])
+    assert sub["targets"] == ["IMG_10"] and sub["holdout"] == ["IMG_10", "IMG_13"]
+
+
+def test_prepare_reads_exif_and_writes_working_copies(tmp_path):
+    from PIL import Image
+
+    src = tmp_path / "photos"
+    src.mkdir()
+    spec = {"IMG_1": 24, "IMG_2": 24, "IMG_3": 24, "IMG_4": 48, "IMG_5": 14}
+    rng = np.random.default_rng(0)
+    for stem, f35 in spec.items():
+        ex = Image.Exif()
+        ex[41989] = f35                                   # FocalLengthIn35mmFilm
+        Image.fromarray((rng.random((60, 80, 3)) * 255).astype(np.uint8)).save(src / f"{stem}.jpg", exif=ex)
+    photos.prepare(src, tmp_path / "work", max_size=40, holdout=("IMG_4",), targets=("IMG_4",))
+    ps = photos.PhotoSet(tmp_path / "work")
+    assert ps.hw("IMG_1") == (30, 40) and ps.image("IMG_2").shape == (30, 40, 3)
+    f_full = 48 / photos.FULL_FRAME_DIAGONAL_MM * np.hypot(60, 80)
+    K = ps.K("IMG_4")
+    assert K[0, 0] == pytest.approx(f_full * 40 / 80) and K[0, 2] == 20 and K[1, 2] == 15
+    assert ps.zoom("IMG_4") == pytest.approx(2.0, rel=1e-6) and ps.by_stem["IMG_5"]["lens"] == "0.6x"
+    assert ps.subset("nozoom") == ["IMG_1", "IMG_2", "IMG_3", "IMG_5"] and ps.targets == ["IMG_4"]
+
+
+# ----------------------------------------------------------------------------- cameras
+def test_sim3_moves_cameras_with_the_world_and_align_recovers_it():
+    rng = np.random.default_rng(0)
+    W = _cams(8, rng)
+    assert np.allclose(geom.inv44(W) @ W, np.eye(4), atol=1e-10)
+    R, t, s = _rot(rng), rng.normal(size=3), 2.5
+    W2 = geom.sim3_cameras(W, R, t, s)
+    assert np.allclose(geom.centres(W2), geom.sim3_points(geom.centres(W), R, t, s))
+    X = rng.normal(size=3)                                # a world point keeps its pixel, depth x s
+    x1 = W[0, :3, :3] @ X + W[0, :3, 3]
+    x2 = W2[0, :3, :3] @ geom.sim3_points(X[None], R, t, s)[0] + W2[0, :3, 3]
+    assert np.allclose(x2, s * x1)
+    Rf, tf, sf, res = geom.align_frames(W, W2, ransac=False)
+    assert sf == pytest.approx(s) and np.allclose(Rf, R, atol=1e-8) and np.allclose(tf, t, atol=1e-8) and res < 1e-8
+
+
+def test_so3_exp_and_pose_delta_in_the_camera_frame():
+    from scipy.spatial.transform import Rotation
+
+    w = torch.tensor([0.3, -0.2, 0.5], dtype=torch.float64)
+    assert np.allclose(geom.so3_exp(w).numpy(), Rotation.from_rotvec(w.numpy()).as_matrix(), atol=1e-12)
+    assert np.allclose(geom.so3_exp(torch.zeros(3, dtype=torch.float64)).numpy(), np.eye(3))
+    W = torch.as_tensor(_cams(1, np.random.default_rng(1))[0])
+    d = torch.tensor([0.1, 0.0, -0.05, 0.2, -0.1, 0.3], dtype=torch.float64)
+    D = np.eye(4)
+    D[:3, :3] = Rotation.from_rotvec(d[:3].numpy()).as_matrix()
+    D[:3, 3] = 2.0 * d[3:].numpy()
+    assert np.allclose(np.linalg.inv(geom.apply_delta(W, d, 2.0).numpy()), np.linalg.inv(W.numpy()) @ D, atol=1e-10)
+    z = torch.zeros(6, dtype=torch.float64, requires_grad=True)
+    geom.apply_delta(W, z).sum().backward()
+    assert torch.isfinite(z.grad).all()
+
+
+def test_interp_path_passes_through_the_key_cameras():
+    W = _cams(3, np.random.default_rng(2))
+    path = geom.interp_path(W, [0.8, 1.0, 1.6], steps=4)
+    assert len(path) == 9
+    assert np.allclose(path[0][0], W[0]) and np.allclose(path[4][0], W[1], atol=1e-9) and np.allclose(path[-1][0], W[2])
+    assert path[4][1] == pytest.approx(1.0) and path[2][1] == pytest.approx(np.sqrt(0.8))
+
+
+# ----------------------------------------------------------------------------- metrics, splatting, warp test
+def test_ssim_and_psnr():
+    x = torch.rand(1, 3, 32, 32, generator=torch.Generator().manual_seed(0))
+    assert float(ssim(x, x)) == pytest.approx(1.0, abs=1e-5) and psnr(x, x) == float("inf")
+    y = (x + 0.1).clamp(0, 1)
+    assert 10 < psnr(x, y) < 30 and float(ssim(x, y)) < 1
+    m = torch.zeros(32, 32, dtype=torch.bool)
+    m[:8] = True
+    assert psnr(x, y, m) == pytest.approx(psnr(x[..., :8, :], y[..., :8, :]))
+
+
+def test_splat_keeps_the_nearest_surface():
+    K = torch.tensor([[50.0, 0, 32], [0, 50, 24], [0, 0, 1]])
+    Y, X = torch.meshgrid(torch.arange(-2.0, 2.0, 0.02), torch.arange(-2.6, 2.6, 0.02), indexing="ij")
+    plane = torch.stack([X.flatten(), Y.flatten(), torch.full((X.numel(),), 4.0)], 1)     # z = 4, fills the view
+    pts = torch.cat([plane, torch.tensor([[0.0, 0.0, 2.0]])])                             # one point in front
+    cols = torch.cat([torch.zeros(len(plane), 3), torch.ones(1, 3)])
+    d, rgb = warp.splat(pts, torch.eye(4), K, (48, 64), spacing=0.02, colors=cols)
+    assert torch.isfinite(d).all()
+    assert float(d[24, 32]) == pytest.approx(2.0) and float(rgb[24, 32].sum()) == pytest.approx(3.0)
+    assert float((d == 4.0).float().mean()) > 0.99 and float(rgb[0, 0].sum()) == 0.0
+
+
+def test_warp_test_rewards_the_right_depth():
+    H, W = 60, 80
+    K = torch.tensor([[60.0, 0, 40], [0, 60, 30], [0, 0, 1]], dtype=torch.float64)
+    w_t = torch.eye(4, dtype=torch.float64)
+    w_s = torch.eye(4, dtype=torch.float64)
+    w_s[0, 3] = -0.3                                      # source camera 0.3 to the right
+
+    def view(cx):                                         # a textured plane z = 3 seen from (cx, 0, 0)
+        vv, uu = torch.meshgrid(torch.arange(H, dtype=torch.float64), torch.arange(W, dtype=torch.float64), indexing="ij")
+        x, y = cx + 3 * (uu + 0.5 - 40) / 60, 3 * (vv + 0.5 - 30) / 60
+        return 0.5 + 0.5 * torch.sin(7 * x[..., None] + torch.tensor([0.0, 1.0, 2.0], dtype=torch.float64)) * \
+            torch.cos(5 * y[..., None])
+
+    img_t, img_s = view(0.0), view(0.3)
+    depth = torch.full((H, W), 3.0, dtype=torch.float64)
+    warped, valid = warp.backward_warp(depth, K, w_t, img_s, depth, K, w_s)
+    assert 0.85 < float(valid.float().mean()) < 0.95                     # 6 columns have no source pixel
+    err, n = warp.warp_error(img_t, warped, valid)
+    assert n > 2000 and err < 0.01
+    warped2, valid2 = warp.backward_warp(depth * 1.3, K, w_t, img_s, depth * 1.3, K, w_s)
+    err2, _ = warp.warp_error(img_t, warped2, valid2)
+    assert err2 > 0.03 and err2 > 5 * err
+
+
+def test_roi_and_spacing():
+    rng = np.random.default_rng(3)
+    P = rng.uniform(0, 1, (5000, 3))
+    box = warp.roi_box(P, 5, 95, 0.0)
+    assert np.allclose(box[0], 0.05, atol=0.02) and np.allclose(box[1], 0.95, atol=0.02)
+    assert 0.69 < warp.in_box(P, box).mean() < 0.77                    # 0.9 per axis -> 0.729
+    g = np.stack(np.meshgrid(*[np.arange(10.0)] * 3, indexing="ij"), -1).reshape(-1, 3) * 0.1
+    assert warp.median_spacing(g) == pytest.approx(0.1)
+
+
+# ----------------------------------------------------------------------------- Gaussians
+def test_init_splats_and_ply_round_trip(tmp_path):
+    rng = np.random.default_rng(0)
+    xyz = rng.normal(size=(500, 3))
+    rgb = rng.integers(0, 256, (500, 3)).astype(np.uint8)
+    sp = gs.init_splats(xyz, rgb, sh_degree=3, opacity=0.1, max_points=300)
+    assert sp["means"].shape == (300, 3) and sp["shN"].shape == (300, 15, 3)
+    assert np.isfinite(sp["scales"]).all() and np.allclose(np.linalg.norm(sp["quats"], axis=1), 1, atol=1e-5)
+    c = sp["sh0"][:, 0] * gs.SH_C0 + 0.5
+    assert c.min() >= 0 and c.max() <= 1
+    assert float(torch.sigmoid(torch.tensor(sp["opacities"][0]))) == pytest.approx(0.1, rel=1e-5)
+    sp["shN"][:, 2, 1] = 7.0
+    n = gs.write_ply(tmp_path / "g.ply", sp)
+    assert n == 3 + 3 + 3 + 45 + 1 + 3 + 4
+    from plyfile import PlyData
+
+    v = PlyData.read(str(tmp_path / "g.ply"))["vertex"]
+    assert len(v.data) == 300 and np.allclose(v["f_rest_17"], 7.0)       # INRIA: channel-major (green, coeff. 2)
+    back = gs.read_ply(tmp_path / "g.ply")
+    for k in gs.PARAM_KEYS:
+        assert np.allclose(back[k], sp[k]), k
+    sp0 = gs.init_splats(xyz, rgb, sh_degree=0, max_points=50)
+    gs.write_ply(tmp_path / "g0.ply", sp0)
+    assert gs.read_ply(tmp_path / "g0.ply")["shN"].shape == (50, 0, 3)
+
+
+def test_scene_scale():
+    W = np.stack([np.eye(4)] * 3)
+    W[1, 0, 3], W[2, 0, 3] = -1.0, 1.0                   # centres at x = 0, 1, -1
+    assert gs.scene_scale(W) == pytest.approx(1.1)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
+def test_gsplat_training_and_test_camera_refinement_run():
+    pytest.importorskip("gsplat")
+    dev = torch.device("cuda")
+    rng = np.random.default_rng(0)
+    xyz = rng.uniform(-1, 1, (2000, 3)) * [1.0, 1.0, 0.2] + [0.0, 0.0, 4.0]
+    rgb = rng.integers(0, 256, (2000, 3)).astype(np.uint8)
+    K = np.array([[80.0, 0, 48], [0, 80, 32], [0, 0, 1]])
+    w2c = np.stack([np.eye(4)] * 3)
+    w2c[1, 0, 3], w2c[2, 1, 3] = 0.2, -0.2
+    truth = gs.to_params(gs.init_splats(xyz, rgb, 0, 0.9, 10_000), dev)
+    Kt = torch.as_tensor(K, dtype=torch.float32, device=dev)
+    imgs = []
+    with torch.no_grad():
+        for w in w2c:
+            im, _, _ = gs.render(truth, torch.as_tensor(w, dtype=torch.float32, device=dev), Kt, (64, 96), 0)
+            imgs.append((im.clamp(0, 1).cpu().numpy() * 255).astype(np.uint8))
+    res = gs.train(imgs, np.stack([K] * 3), w2c, xyz + rng.normal(0, 0.02, xyz.shape), rgb, dev, steps=1000,
+                   sh_degree=1, log=lambda m: None)
+    h = res["history"]
+    assert len(h["psnr"]) == 2 and h["psnr"][-1] > h["psnr"][0] and res["w2c"].shape == (3, 4, 4)
+    params = {k: torch.as_tensor(v, device=dev) for k, v in res["params"].items()}
+    w, info = gs.refine_pose(params, torch.as_tensor(res["w2c"][0], dtype=torch.float32, device=dev), Kt,
+                             torch.as_tensor(imgs[0], device=dev).float() / 255, res["scene_scale"], steps=(20, 20),
+                             sh_degree=1)
+    assert np.isfinite(w).all() and info["l1_end"] <= info["l1_start"] + 1e-6

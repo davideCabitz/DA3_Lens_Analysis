@@ -698,7 +698,11 @@ def cmd_analyse(args):
             if mm != m:
                 continue
             t = {k: _finite_mean([row.get(k, np.nan) for row in tab.values()])
-                 for k in ("roi_absrel", "local_cd", "auc30", "auc03", "f1", "cd", "tokens", "time_s", "n_level2", "fallbacks")}
+                 for k in ("roi_absrel", "local_cd", "auc30", "auc03", "tokens", "time_s", "n_level2", "fallbacks")}
+            # the paper's reconstruction metrics, each over the datasets of its column (= Z2d's datasets); pooling
+            # every dataset showed HiRoom's Chamfer (m) as "DTU CD" when DTU had not run (fifth/sixth attempt)
+            t["f1"] = _finite_mean([row.get("f1", np.nan) for (dd, _), row in tab.items() if dd in ("eth3d", "hiroom")])
+            t["cd"] = _finite_mean([row.get("cd", np.nan) for (dd, _), row in tab.items() if dd == "dtu"])
             t["roi_fine"] = _finite_mean([row.get("roi_fine", np.nan) for (dd, _), row in tab.items() if dd in fine_ds])
             for dset in ("eth3d", "hiroom"):
                 t[f"roi_fine_{dset}"] = _finite_mean([row.get("roi_fine", np.nan) for (dd, _), row in tab.items() if dd == dset])
@@ -718,7 +722,7 @@ def cmd_analyse(args):
         md += ["", f"Z0 (construction): **{res['Z0']['decision']}** · Z1 (headroom; FAIL = stop): **{z1}** · "
                f"Z2 (\"{G['Z2']['decision']}\"): **{z2}**", "",
                "| Arm | fine-structure error (ETH3D + HiRoom) | ETH3D | HiRoom | ROI AbsRel | DTU local CD (mm) | AUC@30 | "
-               "F1 | DTU CD | tokens | s / scene | level-2 views | fallbacks |",
+               "F1 (ETH3D + HiRoom) | DTU CD | tokens | s / scene | level-2 views | fallbacks |",
                "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
         for arm, t in table.items():
             md.append(f"| {arm} | {t['roi_fine']:.5f} | {t['roi_fine_eth3d']:.5f} | {t['roi_fine_hiroom']:.5f} | "

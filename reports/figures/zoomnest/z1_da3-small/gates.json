@@ -1,0 +1,14 @@
+{
+ "da3-small": {
+  "Z0": "n.a.",
+  "Z1": "FAIL",
+  "Z2a": "n.a. (arm not run)",
+  "Z2b": "n.a. (arm not run)",
+  "Z2c": "n.a. (arm not run)",
+  "Z2d_f1": "n.a. (arm not run)",
+  "Z2d_cd": "n.a. (arm not run)",
+  "Z2": "n.a.",
+  "Z3": "not tested (fixed sequence: Z2 did not pass)",
+  "Z4": "not tested (fixed sequence)"
+ }
+}

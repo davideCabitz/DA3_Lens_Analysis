@@ -1,0 +1,115 @@
+{
+  "schema": "da3-result/1",
+  "enhancement": "zoomnest",
+  "variant": "zoomnest_gtcam",
+  "tag": "zn_da3-small_eth3d__zoomnest_gtcam",
+  "setting": "official",
+  "weights": "official:da3-small",
+  "protocol": {
+    "datasets": [
+      "eth3d"
+    ],
+    "scenes": "all",
+    "max_frames": 100,
+    "modes": [
+      "pose"
+    ],
+    "ref_view_strategy": "first",
+    "input": "zoomnest:+zoom"
+  },
+  "sec6": {
+    "eth3d_pose": {
+      "auc30": 1.0,
+      "auc15": 1.0,
+      "auc05": 1.0,
+      "auc03": 1.0
+    }
+  },
+  "sec6_per_scene": {
+    "eth3d_pose": {
+      "courtyard": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "electro": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "kicker": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "pipes": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "relief": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "delivery_area": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "facade": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "office": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "playground": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "relief_2": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "terrains": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "mean": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      }
+    }
+  },
+  "extra": {},
+  "baseline_tag": "zn_da3-small_eth3d__released",
+  "commit": "9b11b6e234913228fa9d7b4a18dd65c41a197f19",
+  "env": {
+    "python": "3.12.16",
+    "torch": "2.15.0+cpu",
+    "platform": "Linux-6.18.55+-x86_64-with-glibc2.39"
+  },
+  "time": "2026-12-01 22:10:14",
+  "notes": "zoomnest: arm=zoomnest_gtcam,plan=/kaggle/working/zoomnest/plan_eth3d.json",
+  "files": []
+}

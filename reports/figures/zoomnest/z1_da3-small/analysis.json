@@ -1,0 +1,102 @@
+{
+ "config_sha256": "e6506c9aacd6ccabc819aa16396b1020e440f555a8283fe8e8ec739980da176d",
+ "results": {
+  "da3-small": {
+   "Z0": {
+    "per_arm": {},
+    "decision": "n.a."
+   },
+   "Z1": {
+    "test": "zoomnest_gtcam",
+    "reference": "released",
+    "metric": "roi_fine",
+    "datasets": [
+     "eth3d",
+     "hiroom"
+    ],
+    "estimate": 1.1813801514668811,
+    "ci": [
+     1.1068875062211623,
+     1.2715569667221083
+    ],
+    "level": 0.95,
+    "n_scenes": 41,
+    "rule": "ratio_at_most 0.9",
+    "decision": "FAIL"
+   },
+   "Z2a": {
+    "test": "zoomnest",
+    "reference": "released",
+    "metric": "roi_fine",
+    "decision": "n.a. (arm not run)"
+   },
+   "Z2b": {
+    "test": "zoomnest",
+    "reference": "released",
+    "metric": "local_cd",
+    "decision": "n.a. (arm not run)"
+   },
+   "Z2c": {
+    "test": "zoomnest",
+    "reference": "released",
+    "metric": "roi_absrel",
+    "decision": "n.a. (arm not run)"
+   },
+   "Z2d_f1": {
+    "test": "zoomnest",
+    "reference": "released",
+    "metric": "f1",
+    "decision": "n.a. (arm not run)"
+   },
+   "Z2d_cd": {
+    "test": "zoomnest",
+    "reference": "released",
+    "metric": "cd",
+    "decision": "n.a. (arm not run)"
+   },
+   "Z2": {
+    "decision": "n.a.",
+    "rule": "ZoomNest adds detail (Small): a PASS, b not FAIL, c and d PASS",
+    "note": "Z2d n.a. (no reconstruction score for the arm) is reported, it does not block"
+   },
+   "Z3": {
+    "decision": "not tested (fixed sequence: Z2 did not pass)"
+   },
+   "Z4": {
+    "decision": "not tested (fixed sequence)"
+   },
+   "table": {
+    "released": {
+     "roi_absrel": 0.04432461561021368,
+     "local_cd": NaN,
+     "auc30": 68.98007581599164,
+     "auc03": 6.639249249176673,
+     "f1": 13.097097130294676,
+     "cd": 0.39755612029264953,
+     "tokens": 24339.51219512195,
+     "time_s": 1.7534705487693227,
+     "n_level2": 0.0,
+     "fallbacks": 0.0,
+     "roi_fine": 0.0015958468634500189,
+     "roi_fine_eth3d": 0.0006142357485131089,
+     "roi_fine_hiroom": 0.001955770938926886
+    },
+    "zoomnest_gtcam": {
+     "roi_absrel": 0.08256535404833426,
+     "local_cd": NaN,
+     "auc30": 100.0,
+     "auc03": 100.0,
+     "f1": NaN,
+     "cd": NaN,
+     "tokens": 65558.63414634146,
+     "time_s": 4.390045131125102,
+     "n_level2": 31.804878048780488,
+     "fallbacks": 1.4878048780487805,
+     "roi_fine": 0.0018853018092605304,
+     "roi_fine_eth3d": 0.0009065254225643609,
+     "roi_fine_hiroom": 0.0022441864843824595
+    }
+   }
+  }
+ }
+}

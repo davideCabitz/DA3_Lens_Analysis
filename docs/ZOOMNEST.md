@@ -1,6 +1,10 @@
 # Enhancement #5: ZoomNest, the photographer's zoom as a 3D fovea
 
-**Status (2026-11-30): plan frozen, implementation starting.**
+**Status (2026-12-03): CLOSED. Z1 FAIL, the pre-registered stop: 1.181 [1.107, 1.272], DA3-Small (§14, sixth
+attempt).** The post-hoc diagnostic explains it: the second pass carries no extra detail on its own pixels (1.005
+[0.958, 1.063]), and the transfer adds steps where the two levels meet.
+
+Plan frozen 2026-11-30:
 - Training-free, on the released weights (setting **[official]**).
 - Constants and gates are in `configs/zoomnest_analysis.yaml`, **frozen 2026-11-30** before any ZoomNest code or run
   (SHA-256 `e6506c9aacd6`, §14). Never edited after results.
@@ -509,3 +513,49 @@ them after seeing results):
     - ETH3D's F1 / CD will be reported as "not computed (RAM)", never estimated.
   - **Guard:** the notebook's configuration cell checks that its cells match the repo's `notebooks/11_zoomnest.ipynb`
     (`NB_VERSION`), and stops with "re-import the notebook" otherwise.
+- **2026-12-03, session 2, sixth attempt (partner's account, resumed from the fifth, new cells): Z1 FAIL, #5 stops.**
+  - Run: 110 tests passed; Z0 from the resume; ETH3D `released` inference 4.6 min, scoring (pose only, fix 10)
+    0.3 min, ROI metrics 13.8 min. Diagnostic (part 4c): HiRoom 16.9 min, ETH3D 38.8 min of ROI metrics. Session
+    1.54 h. Records: `experiments/results/zoomnest/`; summary, gates, diagnostic: `reports/figures/zoomnest/z1_da3-small/`.
+  - **Z1 (pre-registered, DA3-Small, [official]): FAIL.** `zoomnest_gtcam` / `released` ROI fine-structure error
+    **1.181 [1.107, 1.272]** (95%, n = 41 scenes: 30 HiRoom + 11 ETH3D); the rule needs the upper bound ≤ 0.90.
+    - Worse at every zoom: HiRoom 2× 1.15; ETH3D 2× 1.57, 5× 1.34 (descriptive).
+    - ROI AbsRel 0.044 → 0.083.
+    - AUC@30 100 for `zoomnest_gtcam` holds by construction (GT cameras), never a result.
+    - The stop rule (§7) applies: Z2-Z5, the ablations, Base, Large and the Fountain_Zoom demo (§8) are not run.
+  - **Summary table fix (descriptive table only, gates unaffected).** The "DTU CD" column pooled every dataset with a
+    reconstruction score. With DTU not run, `summary.md` shows HiRoom's Chamfer distance (0.398 m) there; its F1 13.1
+    is HiRoom's (ETH3D is pose only; our limited-protocol baseline gets 9.4). `analyse` now computes F1 over ETH3D +
+    HiRoom and DTU CD over DTU only. The committed `summary.md` is the run's original output.
+  - **Post-hoc diagnostic (descriptive, defined before this run; `diagnostic.md`).** Ratios are arm / level 1 on the
+    same pixels, with 95% scene-bootstrap CIs.
+    1. **The second pass carries no extra detail.**
+       - Each level-2 view on its own pixels vs level 1 along the same rays: **1.005 [0.958, 1.063]**; without the
+         tile border 0.990 [0.944, 1.045].
+       - Level 2 is better in only 391 of 1258 views. HiRoom 0.991 [0.942, 1.050], ETH3D 1.119 [0.970, 1.349].
+       - The level-2 pixels are real: they are downsampled from the full-resolution photo (scale 0.95 HiRoom,
+         0.42 ETH3D), never upsampled.
+       - Even a perfect transfer would therefore land near 1.0. The CI's lower bound 0.958 is far from the 0.90 Z1
+         asks. The premise H_tok fails, not the plumbing.
+    2. **The transfer into the frames adds the loss.**
+       - Replaced frames: arm / level 1 = 1.250 [1.139, 1.391]; better in 44 of 708 pairs; AbsRel 0.042 → 0.095.
+       - Split of the extra error by gradient pair:
+         - border (blend band, or level 1 next to level 2): 6.3% of the pairs but **60%** of the extra error,
+           3.3× level 1's error there (a depth step where the two levels meet);
+         - inside one level-2 view: 27% (+14%: HiRoom +8%, ETH3D +53%);
+         - seams between two level-2 views: 13% (0.1% of the pairs, about 35× level 1's error).
+    3. **The cameras are coupled with the depth, so exact cameras do not rescue it.**
+       - In block nesting, DA3 reads the level-2 focal length short: on HiRoom median 0.78× the true value
+         (IQR 0.75-0.86). This is #4's L4 again: DA3 does not perceive zoom.
+       - Reading every level-2 view through its exact camera gives 1.667 [1.120, 2.944]:
+         - ETH3D improves (1.65 → 1.34) but is still worse than level 1;
+         - HiRoom gets worse (1.20 → 1.71). The block's depth scale was fitted together with DA3's own cameras, so
+           swapping the camera breaks the depth.
+       - Block vs per-view nesting on the views' own pixels (1.051 [1.011, 1.102] vs 0.982 [0.931, 1.056]) compares
+         different ROIs: a selection, not an experiment.
+  - **Reading with #4 (LENS.md §12).** D1's −52% was measured against *padded* zoomed views (a black canvas, few
+    tokens on the content), and v3's control showed the real extra pixels explain −0.4% of it. Here the reference is
+    a normal full frame, and a 2× pass on real native pixels adds nothing. "Detail follows tokens" holds only against a
+    token-starved view. DA3-Small's 504-px depth already holds the fine structure it resolves.
+  - Any variant this suggests (for example nesting with exact cameras and a per-view refit) would be a new
+    enhancement with its own pre-registration, and point 1 bounds its gain near zero.

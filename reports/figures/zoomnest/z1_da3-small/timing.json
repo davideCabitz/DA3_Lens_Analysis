@@ -1,0 +1,130 @@
+[
+ {
+  "tags": [
+   "zn_da3-small_dtu_smoke__released",
+   "zn_da3-small_dtu_smoke__zoomnest_gtcam"
+  ],
+  "datasets": [
+   "dtu",
+   "dtu"
+  ],
+  "smoke": true,
+  "inference_s": 108,
+  "score_s": {
+   "zn_da3-small_dtu_smoke__released": 17,
+   "zn_da3-small_dtu_smoke__zoomnest_gtcam": 5
+  },
+  "views_s": {
+   "zn_da3-small_dtu_smoke__released": 4408,
+   "zn_da3-small_dtu_smoke__zoomnest_gtcam": 7027
+  },
+  "workers": 2,
+  "post_s": 11457
+ },
+ {
+  "tags": [
+   "zn_da3-small_dtu_smoke__zoomnest",
+   "zn_da3-small_dtu_smoke__zoomnest_x2"
+  ],
+  "datasets": [
+   "dtu",
+   "dtu"
+  ],
+  "smoke": true,
+  "inference_s": 208,
+  "score_s": {
+   "zn_da3-small_dtu_smoke__zoomnest": 7,
+   "zn_da3-small_dtu_smoke__zoomnest_x2": 6
+  },
+  "views_s": {
+   "zn_da3-small_dtu_smoke__zoomnest": 7250,
+   "zn_da3-small_dtu_smoke__zoomnest_x2": 7284
+  },
+  "workers": 2,
+  "post_s": 14547
+ },
+ {
+  "tags": [
+   "zn_da3-small_eth3d__released",
+   "zn_da3-small_eth3d__zoomnest_gtcam"
+  ],
+  "datasets": [
+   "eth3d",
+   "eth3d"
+  ],
+  "smoke": false,
+  "inference_s": 514,
+  "score_s": {
+   "zn_da3-small_eth3d__zoomnest_gtcam": 25
+  },
+  "views_s": {
+   "zn_da3-small_eth3d__zoomnest_gtcam": 1460
+  },
+  "workers": 2,
+  "post_s": 1653
+ },
+ {
+  "tags": [
+   "zn_da3-small_hiroom__released",
+   "zn_da3-small_hiroom__zoomnest_gtcam"
+  ],
+  "datasets": [
+   "hiroom",
+   "hiroom"
+  ],
+  "smoke": false,
+  "inference_s": 832,
+  "score_s": {
+   "zn_da3-small_hiroom__released": 2101,
+   "zn_da3-small_hiroom__zoomnest_gtcam": 23
+  },
+  "views_s": {
+   "zn_da3-small_hiroom__released": 194,
+   "zn_da3-small_hiroom__zoomnest_gtcam": 395
+  },
+  "workers": 1,
+  "post_s": 2714
+ },
+ {
+  "tags": [
+   "zn_da3-small_eth3d__released"
+  ],
+  "datasets": [
+   "eth3d"
+  ],
+  "smoke": false,
+  "kind": "",
+  "inference_s": 276,
+  "score_s": {
+   "zn_da3-small_eth3d__released": 18
+  },
+  "views_s": {
+   "zn_da3-small_eth3d__released": 828
+  },
+  "workers": 1,
+  "post_s": 846
+ },
+ {
+  "tags": [
+   "zn_da3-small_hiroom_diag__zoomnest_gtcam",
+   "zn_da3-small_eth3d_diag__zoomnest_gtcam"
+  ],
+  "datasets": [
+   "hiroom",
+   "eth3d"
+  ],
+  "smoke": false,
+  "kind": "diag",
+  "inference_s": 673,
+  "score_s": {
+   "zn_da3-small_hiroom_diag__zoomnest_gtcam": 0,
+   "zn_da3-small_eth3d_diag__zoomnest_gtcam": 0
+  },
+  "views_s": {
+   "zn_da3-small_hiroom_diag__zoomnest_gtcam": 1017,
+   "zn_da3-small_eth3d_diag__zoomnest_gtcam": 2326
+  },
+  "workers": 1,
+  "post_s": 3343
+ }
+]

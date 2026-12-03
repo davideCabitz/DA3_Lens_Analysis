@@ -133,14 +133,21 @@ Top 3 from the multi-agent study (docs/da3_enhancement_report.md §4–5). Run t
         (out of RAM, exit -9; fix 9). Fifth attempt (partner, old notebook cells): killed again with 1 worker
         -> fix 10: ETH3D pose only (ZOOMNEST.md §14); `NB_VERSION` guard. HiRoom alone: `zoomnest_gtcam` / `released` 1.15 [1.07, 1.24], worse in 28 / 30 scenes;
         frames whose depth level 2 replaced: block +41%, per-view +20%. Post-hoc diagnostic added (ZOOMNEST.md §14)
-  - [!] `11_zoomnest` again on the partner's account (RESUME_FROM = the fourth attempt's output): ETH3D `released`
-        -> Z1 (stop on FAIL); diagnostic (part 4c, also after a FAIL); if Z1 does not fail: Z2-Z4, Z5, descriptive.
-        Send summary.md, gates.json, diag/diagnostic.md, timing.json; commit zoomnest/results/*
-  - [ ] `scripts/zoomnest_demo.py` (Fountain_Zoom, R1 held-out 2x photos, R2 blind A/B, R3, R4)
-  - [ ] Z1 headroom (Small, ETH3D + HiRoom) -> go / no-go; Z2-Z4 (Small); Z5 (Base); `released_1x` vs paper Tab. 2 / 3
-  - [ ] photo demo on Fountain_Zoom (held-out IMG_4877 / IMG_4883 + partners 4878 / 4884): R1-R4; Blender blind A/B
-        (>= 3 viewers); optional 5x set (recipe ZOOMNEST.md §8)
-  - [ ] DA3-Large descriptive; reports/enhancement_5_zoomnest.md; slides
+  - [x] sixth attempt (2026-12-03, partner's account, 1.5 h): **Z1 FAIL** 1.181 [1.107, 1.272] (Small, n = 41) ->
+        #5 CLOSED (pre-registered stop). Diagnostic: level 2 has no extra detail on its own pixels (1.005
+        [0.958, 1.063]); the loss is the transfer (60% at the borders where level 2 meets level 1, 27% inside, 13%
+        seams); DA3 reads the level-2 focal at 0.78x (HiRoom); exact cameras do not rescue it (ZOOMNEST.md §14).
+        Records in `experiments/results/zoomnest/`, reports in `reports/figures/zoomnest/z1_da3-small/`
+  - [-] not run (Z1 FAIL, pre-registered stop): Z2-Z4, Z5 (Base), ablations, `released_1x` vs Tab. 2 / 3,
+        `scripts/zoomnest_demo.py` / Fountain_Zoom demo (R1-R4), DA3-Large
+  - [ ] reports/enhancement_5_zoomnest.md (negative result + diagnostic, link to #4's D1 / v3); slides
+- [ ] Zoom-detail demos 3a / 3b (docs/ZOOM_DETAIL.md; demos, not enhancements: is the zoom detail usable outside DA3?)
+  - [x] implemented 2026-12-03 (not run): `src/da3/zoomdetail/` (photos, geom, da3pass, colmap_io, gs, imagemetrics,
+        warp), `scripts/zoom_detail.py`, `tests/test_zoomdetail.py`, notebooks `12_zoom_gs` (3a: gsplat from DA3 with /
+        without the 2x photos, vs COLMAP start) and `13_zoom_mvs` (3b: COLMAP MVS with / without the 2x photos vs DA3's
+        cloud, GT-free warp test); decision rules stated before the runs (ZOOM_DETAIL.md §5)
+  - [ ] run 12 and 13 in parallel on Kaggle (2x T4; partner's account for one of them if needed); send both zips
+  - [ ] results into ZOOM_DETAIL.md §8; figures (panels, fly-through) for the #5 report / slides
 - [ ] "enhancement experiment" template (config + eval command)
 - [ ] VGGT / Pi3 / DA2 comparisons (not started)
 

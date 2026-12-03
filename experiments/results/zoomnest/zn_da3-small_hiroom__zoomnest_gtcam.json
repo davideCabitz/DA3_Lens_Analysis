@@ -1,0 +1,229 @@
+{
+  "schema": "da3-result/1",
+  "enhancement": "zoomnest",
+  "variant": "zoomnest_gtcam",
+  "tag": "zn_da3-small_hiroom__zoomnest_gtcam",
+  "setting": "official",
+  "weights": "official:da3-small",
+  "protocol": {
+    "datasets": [
+      "hiroom"
+    ],
+    "scenes": "all",
+    "max_frames": 100,
+    "modes": [
+      "pose"
+    ],
+    "ref_view_strategy": "first",
+    "input": "zoomnest:+zoom"
+  },
+  "sec6": {
+    "hiroom_pose": {
+      "auc30": 1.0,
+      "auc15": 1.0,
+      "auc05": 1.0,
+      "auc03": 1.0
+    }
+  },
+  "sec6_per_scene": {
+    "hiroom_pose": {
+      "20241230/828738/cam_sampled_08": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828744/cam_sampled_04": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828745/cam_sampled_05": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828749/cam_sampled_12": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828750/cam_sampled_08": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828757/cam_sampled_06": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828760/cam_sampled_04": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828761/cam_sampled_11": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828763/cam_sampled_12": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828766/cam_sampled_10": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828769/cam_sampled_11": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828770/cam_sampled_06": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828774/cam_sampled_23": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828777/cam_sampled_10": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828782/cam_sampled_09": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828784/cam_sampled_03": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828785/cam_sampled_12": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828786/cam_sampled_10": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828788/cam_sampled_13": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828790/cam_sampled_04": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828791/cam_sampled_12": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828792/cam_sampled_10": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828794/cam_sampled_10": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828805/cam_sampled_06": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828811/cam_sampled_02": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828812/cam_sampled_10": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828815/cam_sampled_04": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828816/cam_sampled_14": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828824/cam_sampled_08": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "20241230/828825/cam_sampled_07": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      },
+      "mean": {
+        "auc30": 1.0,
+        "auc15": 1.0,
+        "auc05": 1.0,
+        "auc03": 1.0
+      }
+    }
+  },
+  "extra": {},
+  "baseline_tag": "zn_da3-small_hiroom__released",
+  "commit": "9b11b6e234913228fa9d7b4a18dd65c41a197f19-dirty",
+  "env": {
+    "python": "3.12.16",
+    "torch": "2.15.0+cpu",
+    "platform": "Linux-6.18.55+-x86_64-with-glibc2.39"
+  },
+  "time": "2026-12-01 23:13:14",
+  "notes": "zoomnest: arm=zoomnest_gtcam,plan=/kaggle/working/zoomnest/plan_hiroom.json",
+  "files": []
+}

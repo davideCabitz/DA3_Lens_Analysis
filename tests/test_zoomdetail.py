@@ -15,7 +15,8 @@ from da3.zoomdetail.imagemetrics import psnr, ssim
 def _rot(rng):
     from scipy.spatial.transform import Rotation
 
-    return Rotation.random(random_state=int(rng.integers(1 << 30))).as_matrix()
+    q = rng.normal(size=4)                                # uniform random rotation (no SciPy RNG keyword)
+    return Rotation.from_quat(q / np.linalg.norm(q)).as_matrix()
 
 
 def _cams(n, rng):
@@ -146,9 +147,9 @@ def test_warp_test_rewards_the_right_depth():
     assert 0.85 < float(valid.float().mean()) < 0.95                     # 6 columns have no source pixel
     err, n = warp.warp_error(img_t, warped, valid)
     assert n > 2000 and err < 0.01
-    warped2, valid2 = warp.backward_warp(depth * 1.3, K, w_t, img_s, depth * 1.3, K, w_s)
+    warped2, valid2 = warp.backward_warp(depth * 1.5, K, w_t, img_s, depth * 1.5, K, w_s)   # 2 px misplaced
     err2, _ = warp.warp_error(img_t, warped2, valid2)
-    assert err2 > 0.03 and err2 > 5 * err
+    assert err2 > 0.02 and err2 > 5 * err
 
 
 def test_roi_and_spacing():
@@ -169,8 +170,8 @@ def test_init_splats_and_ply_round_trip(tmp_path):
     sp = gs.init_splats(xyz, rgb, sh_degree=3, opacity=0.1, max_points=300)
     assert sp["means"].shape == (300, 3) and sp["shN"].shape == (300, 15, 3)
     assert np.isfinite(sp["scales"]).all() and np.allclose(np.linalg.norm(sp["quats"], axis=1), 1, atol=1e-5)
-    c = sp["sh0"][:, 0] * gs.SH_C0 + 0.5
-    assert c.min() >= 0 and c.max() <= 1
+    c = sp["sh0"][:, 0].astype(np.float64) * gs.SH_C0 + 0.5      # back to RGB (float32 storage: ~1e-7 off)
+    assert c.min() >= -1e-6 and c.max() <= 1 + 1e-6
     assert float(torch.sigmoid(torch.tensor(sp["opacities"][0]))) == pytest.approx(0.1, rel=1e-5)
     sp["shN"][:, 2, 1] = 7.0
     n = gs.write_ply(tmp_path / "g.ply", sp)

@@ -2549,7 +2549,9 @@ def sh(cmd, log, show=15):
         raise OutOfTime(f"stopped at the time budget ({hours():.2f} h): {log}")
     lines = open(log).read().splitlines()
     print("\n".join(lines[-show:] if show else lines))
-    assert p.returncode == 0, f"failed (exit {p.returncode}): see {log}"
+    if p.returncode != 0:   # the failing lines go into the error itself: the error is what the session log shows
+        key = [l for l in lines if l.startswith(("FAILED", "ERROR", "E  ")) or "Error" in l or "error:" in l][-25:]
+        raise AssertionError(f"failed (exit {p.returncode}): see {log}\n" + "\n".join(key + ["--- last lines:"] + lines[-8:]))
 
 class Job:
     """One step: `cmd` (a list, or a function returning it at launch), finished when `done` exists. gpu=True: runs on
@@ -2623,7 +2625,7 @@ def _zd_config(nb: str, out: str, extra: str) -> str:
     return r'''import torch, json, glob, time, subprocess
 from IPython.display import Image, Markdown, display
 T0 = time.time()
-NB_VERSION = "2026-12-03"   # the cells of this notebook; must match the repo's notebooks/__NB__.ipynb
+NB_VERSION = "2026-12-04"   # the cells of this notebook; must match the repo's notebooks/__NB__.ipynb
 _repo_nb = "".join("".join(c["source"]) for c in json.load(open("notebooks/__NB__.ipynb"))["cells"])
 assert f'NB_VERSION = "{NB_VERSION}"' in _repo_nb, (
     "These notebook cells are older (or newer) than the repo: File > Import Notebook > notebooks/__NB__.ipynb")
@@ -2727,7 +2729,7 @@ import lpips
 lpips.LPIPS(net="alex", verbose=False)   # the AlexNet weights, downloaded once
 del _img, _alpha
 torch.cuda.empty_cache()
-sh([PY, "-m", "pytest", "-q", "tests/test_zoomdetail.py"], f"{LOGS}/pytest.log", show=5)'''),
+sh([PY, "-m", "pytest", "-q", "-rfE", "--tb=line", "tests/test_zoomdetail.py"], f"{LOGS}/pytest.log", show=8)'''),
     md(_ZD_PREPARE_MD),
     code(_ZD_PREPARE),
     md("""### Run: COLMAP SfM, DA3 passes, the trainings, the test views
@@ -2843,7 +2845,7 @@ if not colmap_cuda(COLMAP_PY):
     !uv pip install -q --python {COLMAP_PY} numpy scipy opencv-python-headless pillow plyfile einops safetensors omegaconf PyYAML huggingface_hub pycolmap-cuda12
     assert colmap_cuda(COLMAP_PY), "no CUDA build of pycolmap in either Python: PatchMatch cannot run. Send this cell's output."
 print("COLMAP runs in:", COLMAP_PY)
-sh([PY, "-m", "pytest", "-q", "tests/test_zoomdetail.py"], f"{LOGS}/pytest.log", show=5)'''),
+sh([PY, "-m", "pytest", "-q", "-rfE", "--tb=line", "tests/test_zoomdetail.py"], f"{LOGS}/pytest.log", show=8)'''),
     md(_ZD_PREPARE_MD),
     code(_ZD_PREPARE),
     md("""### Run: SfM (CPU slots; COLMAP's SIFT may use the GPUs), DA3 passes, PatchMatch stereo + fusion

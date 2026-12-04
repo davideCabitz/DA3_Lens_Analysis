@@ -1,0 +1,12 @@
+{
+ "sfm_dir": "/kaggle/working/zoom_mvs/sfm_nozoom",
+ "fused": "/kaggle/working/zoom_mvs/mvs_nozoom/fused.ply",
+ "points": 680683,
+ "mesh": null,
+ "max_image_size": -1,
+ "time_s": {
+  "undistort": 0.2,
+  "patch_match": 1484.2,
+  "fusion": 44.8
+ }
+}

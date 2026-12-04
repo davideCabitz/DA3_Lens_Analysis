@@ -154,7 +154,16 @@ Top 3 from the multi-agent study (docs/da3_enhancement_report.md §4–5). Run t
   - [x] 13 first run 2026-12-04: MVS arms failed when writing `fused.ply` (pycolmap 4.2.1 `stereo_fusion` defaults
         to `output_type="bin"` = a model directory); fixed in `colmap_io.dense` (`output_type="ply"` + export
         fallback). DA3 arms ran: preliminary no gain (2 / 8 pairs), final with all 4 arms
-  - [ ] 13 rerun (no re-import; `RESUME_FROM` = first output; PatchMatch again ~30 min); then ZOOM_DETAIL.md §8 3b
+  - [x] 13 rerun 2026-12-04 (commit fde5604): all 4 clouds (MVS 719k / 681k points), but the warp test is invalid:
+        `warp.splat` draws MVS points as 1 px (footprint 1.7-1.9 px, radius `floor(0.5 * foot)` = 0) and DA3 points
+        as 3 x 3, so the common 7 x 7 windows are 0-1917 px per pair (4 / 8 pairs empty); §5 rule not evaluable;
+        DA3 vs DA3 no gain; MVS vs MVS not measured. Records `reports/figures/zoom_detail/3b_mvs/`, ZOOM_DETAIL.md §8
+  - [x] warp-test fix implemented (after the second run, labelled so): `warp.splat` radius `ceil((foot - 1) / 2)`,
+        splat size = median 4th-neighbour distance (`median_spacing(k=4)`), `warp.fill_ratio`; `mvs-eval` checks
+        (fill >= 0.8 for every arm, pair measurable with >= 1000 common window pixels), per-pair table, §5 verdicts;
+        7 new unit tests
+  - [ ] 13 third session (no re-import; `RESUME_FROM` = **second** run's output; scoring only, ~10 min); then
+        ZOOM_DETAIL.md §8 3b
   - [x] exploratory 3a arms implemented (ZOOM_DETAIL.md §5b, rules stated before the run): `gs_colmap_nozoom`
         (own SfM `nozoom`), `gs_da3_po` / `gs_da3_nozoom_po` (one Adam per photo, camera lr 1e-3 -> 1e-5;
         `gs.train(pose_per_camera, pose_lr_final)`); `gs-report` computes the verdicts (E1-E3)
@@ -163,7 +172,11 @@ Top 3 from the multi-agent study (docs/da3_enhancement_report.md §4–5). Run t
         `photos.add_virtual_zooms`, `zoom_detail.py virtual`)
   - [x] photo check of Fountain_Zoom (ZOOM_DETAIL.md §2): no defective photo, none removed (all earlier results use
         the 46 photos)
-  - [ ] run 12 again (re-import, NB_VERSION 2026-12-04c, `RESUME_FROM` = latest output, ~2 h); results into §8
+  - [x] 12 second session 2026-12-04 (NB_VERSION 2026-12-04c, commit fde5604): E1 / E3 / E4 / E5 no clear gain,
+        E2 COLMAP start better (`gs_da3_po` −2.94 dB); the virtual 2× matches the real 2× (+0.46 vs +0.41 dB over
+        `1x`); fine detail missing in every arm (post-hoc band analysis), so the limit is the reconstruction, not
+        the photos; 0.5× photos not destructive (±0.2 dB on the 2× views). Records + §8 updated. **3a closed on this
+        photo set**
   - [ ] optional: a cleaner photo set (1× / 2× same-spot pairs, 10+, exposure lock, few people) for a test with
         statistics
   - [ ] figures (panels, fly-through) for the #5 report / slides

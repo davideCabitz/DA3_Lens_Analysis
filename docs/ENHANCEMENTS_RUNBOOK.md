@@ -375,6 +375,11 @@ the same time.
      - no re-import needed;
      - attach the first run's output and set `RESUME_FROM`;
      - Run All. PatchMatch and fusion run again (about 30 min on 2 GPUs), then the warp test with all 4 arms.
+   - **13, third session: warp-test fix** (ZOOM_DETAIL.md §8 3b; the renderer drew MVS points as 1 px dots):
+     - no re-import needed;
+     - attach the **second** run's output (it holds the MVS clouds) and set `RESUME_FROM`;
+     - Run All. Only the tests, the photo preparation and the scoring run (about 10 min).
+     - `summary.md` now reports the solidity check, the per-pair table and the §5 verdicts.
 
 ## 4. Save the results (needed for 09)
 

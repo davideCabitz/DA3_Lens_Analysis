@@ -1,0 +1,77 @@
+{
+ "sfm": "/kaggle/working/zoom_gs/sfm_train",
+ "pairs": [
+  {
+   "zoomed": "IMG_4875",
+   "wide": "IMG_4876",
+   "baseline_rel": 0.17733236507758018,
+   "aim_change_deg": 9.13607317538745,
+   "coverage": 1.0,
+   "upsampling": 1.3605442176870746
+  },
+  {
+   "zoomed": "IMG_4879",
+   "wide": "IMG_4880",
+   "baseline_rel": 0.02616135564032298,
+   "aim_change_deg": 0.3667775244052696,
+   "coverage": 1.0,
+   "upsampling": 1.3605442176870746
+  },
+  {
+   "zoomed": "IMG_4881",
+   "wide": "IMG_4882",
+   "baseline_rel": 0.019300595959706252,
+   "aim_change_deg": 0.7480442844551561,
+   "coverage": 1.0,
+   "upsampling": 1.3605442176870746
+  },
+  {
+   "zoomed": "IMG_4885",
+   "wide": "IMG_4886",
+   "baseline_rel": 0.01983529012789173,
+   "aim_change_deg": 0.4626375062502611,
+   "coverage": 1.0,
+   "upsampling": 1.3605442176870746
+  }
+ ],
+ "subset_1xv2x": [
+  "IMG_4841",
+  "IMG_4842",
+  "IMG_4843",
+  "IMG_4844",
+  "IMG_4845",
+  "IMG_4846",
+  "IMG_4847",
+  "IMG_4848",
+  "IMG_4849",
+  "IMG_4850",
+  "IMG_4851",
+  "IMG_4852",
+  "IMG_4853",
+  "IMG_4854",
+  "IMG_4855",
+  "IMG_4856",
+  "IMG_4857",
+  "IMG_4858",
+  "IMG_4859",
+  "IMG_4860",
+  "IMG_4861",
+  "IMG_4862",
+  "IMG_4863",
+  "IMG_4864",
+  "IMG_4865",
+  "IMG_4866",
+  "IMG_4867",
+  "IMG_4868",
+  "IMG_4869",
+  "IMG_4870",
+  "IMG_4871",
+  "IMG_4872",
+  "IMG_4873",
+  "IMG_4874",
+  "IMG_4875_v",
+  "IMG_4879_v",
+  "IMG_4881_v",
+  "IMG_4885_v"
+ ]
+}

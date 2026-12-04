@@ -158,6 +158,41 @@ def test_splat_keeps_the_nearest_surface():
     assert float((d == 4.0).float().mean()) > 0.99 and float(rgb[0, 0].sum()) == 0.0
 
 
+@pytest.mark.parametrize("foot", [1.3, 1.7, 1.95, 2.4, 3.5])
+def test_splat_renders_a_sampled_plane_solid(foot):
+    """A plane sampled every `foot` px renders without holes (2026-12-04 fix: a footprint in [1, 2) px used to give
+    1 px squares with gaps, i.e. a speckle; ZOOM_DETAIL.md §8, 3b)."""
+    f, z = 100.0, 4.0
+    K = torch.tensor([[f, 0, 40], [0, f, 30], [0, 0, 1]])
+    step = foot * z / f
+    Y, X = torch.meshgrid(torch.arange(-1.6, 1.6, step), torch.arange(-2.0, 2.0, step), indexing="ij")
+    pts = torch.stack([X.flatten(), Y.flatten(), torch.full((X.numel(),), z)], 1)
+    d, _ = warp.splat(pts, torch.eye(4), K, (60, 80), spacing=step)
+    assert torch.isfinite(d).all() and warp.fill_ratio(d) == pytest.approx(1.0)
+
+
+def test_fill_ratio_tells_a_speckle_from_a_surface():
+    solid = torch.full((40, 60), 2.0)
+    assert warp.fill_ratio(solid) == pytest.approx(1.0)
+    speckle = torch.full((40, 60), float("inf"))
+    speckle[::2, ::2] = 2.0                                          # 1 px points, 2 px apart
+    assert warp.fill_ratio(speckle) == pytest.approx(0.25, abs=0.02)
+    part = torch.full((40, 60), float("inf"))
+    part[10:30, 10:50] = 2.0                                         # solid, but only part of the view
+    assert warp.fill_ratio(part) == pytest.approx(1.0)
+    assert np.isnan(warp.fill_ratio(torch.full((8, 8), float("inf"))))
+
+
+def test_spacing_of_a_cloud_merged_from_two_views():
+    """Two copies of the same surface sampling (two overlapping views): the nearest neighbour is the near-duplicate,
+    the 4th nearest is the sampling step (the splat size of the warp test)."""
+    g = np.stack(np.meshgrid(np.arange(40.0), np.arange(40.0), indexing="ij"), -1).reshape(-1, 2) * 0.1
+    a = np.c_[g, np.zeros(len(g))]
+    P = np.concatenate([a, a + [0.003, 0.002, 0.0]])
+    assert warp.median_spacing(P) < 0.01
+    assert warp.median_spacing(P, k=4) == pytest.approx(0.1, rel=0.05)
+
+
 def test_warp_test_rewards_the_right_depth():
     H, W = 60, 80
     K = torch.tensor([[60.0, 0, 40], [0, 60, 30], [0, 0, 1]], dtype=torch.float64)

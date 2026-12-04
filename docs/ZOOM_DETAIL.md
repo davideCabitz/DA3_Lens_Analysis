@@ -1,12 +1,18 @@
 # Zoom-detail demos 3a / 3b: do the zoomed photos add detail outside DA3?
 
 Status 2026-12-04:
-- **3a run: no clear gain** from the zoomed photos (mixed signs, §5 rule). The DA3 start loses 2.45 dB to the
-  COLMAP start because DA3's cameras are about 1° (12–18 px) off, and the zoomed photos make them worse. See §8.
-  Exploratory arms added (§5b: good cameras / stronger camera correction; §5c: no 0.5× photos, real vs virtual 2×),
-  not run yet.
-- **3b:** the first run's MVS arms failed when writing `fused.ply` (a pycolmap 4.x API change, fixed). The DA3 arms
-  ran: preliminary, no gain (2 / 8 pairs). Rerun pending.
+- **3a: no clear gain** from the zoomed photos (mixed signs, §5 rule). The DA3 start loses 2.45 dB to the COLMAP
+  start because DA3's cameras are about 1° (12–18 px) off, and the zoomed photos add a few badly wrong cameras.
+- **3a exploratory arms** (§5b, §5c): **no clear gain in E1, E3, E4 or E5; E2: the COLMAP start stays better.**
+  - The zoomed photos give no measurable detail even with COLMAP cameras and without the 0.5× photos.
+  - A virtual 2× with no new detail does as well as the real one.
+  - The limit is the 3DGS reconstruction's own quality (fine detail missing in every arm), not the photo resolution.
+  - 3a is closed on this photo set. See §8.
+- **3b:** the second run produced all 4 clouds, but **the warp test is not valid as implemented**.
+  - The renderer draws MVS points as single pixels and DA3 points as 3 × 3 squares.
+  - So the "common pixels" shrink to 0–1917 per pair, and §5's rule cannot be evaluated.
+  - DA3 vs DA3 (same rendering): no gain, as #5 predicts. MVS vs MVS: not measured.
+  - Renderer fixed, with checks stated before the rerun (§8). Scoring-only rerun pending (§7).
 
 Notebooks `12_zoom_gs` (3a) and `13_zoom_mvs` (3b) run in parallel.
 **These are demos, not enhancements of DA3:** every method used here is published (§6). Nothing here is claimed as new.
@@ -106,8 +112,12 @@ There is no ground-truth geometry, so the test asks how well an arm's geometry r
 
 1. **Common frame.** Every cloud is Sim(3)-aligned (RANSAC on the shared training cameras) into the frame of COLMAP
    on all 46 photos (the evaluation model).
-2. **Render.** The cloud is rendered into the held-out 2× photo as a depth map. The renderer z-buffers square splats
-   of half the arm's own point spacing, so a sparse cloud is not punished for holes it does not have.
+2. **Render.** The cloud is rendered into the held-out 2× photo as a depth map.
+   - The renderer z-buffers squares at least as wide as the arm's own splat size: the median distance to the 4th
+     nearest point in the detail region. So every cloud renders solid wherever it has points, whatever its density.
+   - Fixed 2026-12-04 after the second run. Before, the squares were rounded down, and a cloud just under 2 px spacing
+     rendered as a speckle (§8).
+   - Check: each render's fill (covered / covered after closing holes up to 6 px) must be ≥ 0.8 for every arm.
 3. **Sources.** These are the 4 training photos that share the most sparse points with the held-out photo, the same
    for every arm. They are used only for their colours.
 4. **Warp.** Each source is warped into the held-out photo through the rendered depth. A pixel is kept only if the
@@ -281,6 +291,14 @@ Then Save Version → Save & Run All.
   - attach the first run's output and set `RESUME_FROM`, so that SfM and DA3 are skipped;
   - PatchMatch and fusion run again, about 30 min on 2 GPUs, then the warp test with all 4 arms.
 
+**Third session of 13 (warp-test fix, §8 3b):**
+- The cells did not change, so no re-import is needed: the notebook clones the repo with the fixed `warp.py` /
+  `zoom_detail.py`.
+- Attach the **second** run's output (the one with the MVS clouds) and set `RESUME_FROM` to it.
+- Run All. SfM, DA3 and PatchMatch are all skipped. Only the tests (now 19 + 1 skipped), the photo preparation and the
+  scoring run: about 10 min in all, most of it installing pycolmap.
+- Send back `zoom_mvs_results.zip`.
+
 ## 8. Results
 
 ### 3a: Gaussian Splatting (run 2026-12-04, notebook 12, commit 6bebebe, 12 / 12 tests passed; 2x T4) [official]
@@ -347,6 +365,8 @@ Centre errors are relative to the median camera distance from the centroid.
    - The worst cameras are the same-spot 0.5x / 2x pair IMG_4885 / IMG_4886. IMG_4886 is in both subsets and goes
      from 2.5° to 7.1°.
    - This is #4's mixed-lens problem again (LENS.md), here with DA3-Large in `orient` mode.
+   - Corrected in the second session (next section): with the robust alignment, the median barely changes
+     (0.74° → 0.79°); the damage is a few badly wrong cameras (maximum 2.7° → 7.7°).
    - So `gs_da3` vs `gs_da3_nozoom` compares "zoom detail + worse cameras" with "no zoom detail + better cameras".
      The registered comparison is **confounded**: "no clear gain" says the zoom detail is not usable *with DA3's
      cameras as they are*. It does not say whether the detail itself is usable.
@@ -373,11 +393,146 @@ Cannot be said:
   `gs_colmap_nozoom`).
 - anything beyond one scene and 2 test views.
 
-**Follow-up:** the exploratory arms are in notebook 12 (`EXPLORATORY = True`, NB_VERSION 2026-12-04c); results pending.
-- §5b: `gs_colmap_nozoom`, `gs_da3_po`, `gs_da3_nozoom_po`.
-- §5c: `gs_colmap_1x`, `gs_colmap_1x2x`, `gs_colmap_1xv2x`, with the 0.5× photos left out and a virtual-2× control.
+**Follow-up:** the exploratory arms of §5b / §5c ran in a second session (next section). The focal lengths stay EXIF:
+the problem is DA3's poses, and the EXIF focal lengths are right (#4).
 
-The focal lengths stay EXIF: the problem is DA3's poses, and the EXIF focal lengths are right (#4).
+### 3a exploratory arms (second session 2026-12-04, NB_VERSION 2026-12-04c, commit fde5604, 13 / 13 tests passed; 2x T4) [official]
+
+**Exploratory:** these arms were added after the first results (§5b / §5c), with their rules stated before they ran.
+
+Records: the same folder ([reports/figures/zoom_detail/3a_gs/](../reports/figures/zoom_detail/3a_gs/)). It now also
+holds:
+- `summary.md` / `summary.json` with all 10 arms and verdicts E1–E5;
+- `virtual.json` (the virtual 2× pairs);
+- `sfm_all_model.json` (the evaluation cameras);
+- `detail_crops_colmap_arms.jpg` (1:1 crops, see below).
+
+Run facts:
+- The session resumed from the first output. The 4 registered arms were not retrained, and their records are identical
+  to the first run's.
+- Virtual 2× views: 4 / 4 built, 100% inside the wide photo, 1.36× upsampling.
+  - Partner centres are 1.9–2.6% of the depth apart.
+  - IMG_4875 / IMG_4876 is the exception: 17.7% apart, re-aimed by 9.1°.
+- COLMAP registered every photo, with focal lengths exactly the EXIF ones: 34 / 34 (`1x`), 38 / 38 (`1x2x`, `1xv2x`,
+  `nozoom`).
+- Each arm trained 15k steps in 31–33 min.
+
+**Held-out photos:** mean of the two 2× views, and of the two 0.5× views. Per view: `summary.md`.
+
+| arm | trained on | 2×: PSNR / SSIM / LPIPS | 0.5×: PSNR / LPIPS | training-view PSNR |
+|---|---|---|---|---|
+| `gs_colmap` (registered) | 42 (4 × 2×) | 17.54 / 0.535 / 0.388 | 14.13 / 0.564 | 25.4 |
+| `gs_colmap_nozoom` | 38 (no 2×) | 17.54 / 0.527 / 0.378 | 14.27 / 0.507 | 25.5 |
+| `gs_colmap_1x` | 34 × 1× | 17.35 / 0.525 / 0.369 | 12.82 / 0.543 | 26.3 |
+| `gs_colmap_1x2x` | 34 × 1× + 4 × 2× | 17.76 / 0.533 / 0.382 | 13.38 / 0.540 | 26.1 |
+| `gs_colmap_1xv2x` | 34 × 1× + 4 × virtual 2× | 17.81 / 0.535 / 0.391 | 12.72 / 0.551 | 25.8 |
+| `gs_da3` (registered) | 42 (4 × 2×) | 15.09 / 0.461 / 0.514 | 13.03 / 0.605 | 23.4 |
+| `gs_da3_po` | 42 (4 × 2×) | 14.60 / 0.452 / 0.550 | 13.01 / 0.625 | 23.9 |
+| `gs_da3_nozoom_po` | 38 (no 2×) | 14.67 / 0.475 / 0.540 | 13.17 / 0.635 | 23.5 |
+
+**Decisions** (rules of §5b / §5c, stated before the runs):
+- **E1, zoom with COLMAP cameras: no clear gain.** The mean PSNR is unchanged (−0.00 dB).
+  - IMG_4877: PSNR −0.20, SSIM +0.008, LPIPS +0.012.
+  - IMG_4883: PSNR +0.19, SSIM +0.007, LPIPS +0.008.
+- **E2: the COLMAP start is better.**
+  - `gs_da3_po` is 2.94 dB behind `gs_colmap`, against 2.45 dB for the standard recipe.
+  - Against `gs_da3`, the strong correction is −0.49 dB, LPIPS +0.036.
+- **E3, zoom with a corrected DA3 start: no clear gain.**
+- **E4, zoom without the 0.5× photos: no clear gain.**
+  - PSNR and SSIM are better on both views: +0.72 / +0.11 dB.
+  - LPIPS is worse on both views: +0.005 / +0.022.
+- **E5, real vs virtual 2×: no clear gain.**
+  - PSNR and SSIM are the same: −0.00 / −0.09 dB.
+  - LPIPS is slightly better with the real photos: −0.013 / −0.004.
+- Descriptive: the virtual 2× views alone give +0.46 dB over `gs_colmap_1x`, with LPIPS +0.022.
+
+**Reading** (§5b / §5c):
+- E1 is not a gain. So 3a's answer on this photo set is "no", whatever the start.
+- E4 is not a gain either: there is no measurable zoom gain even without the ultrawide and with good cameras.
+- E4's small PSNR gain (+0.41 dB) is matched by the virtual 2× (+0.46 dB). So it comes from more views of that
+  region, not from the zoom's optical detail.
+
+**Strong camera correction does not rescue DA3's start.** Camera check from `gs-report`:
+
+| arm | rotation error, start → trained (median / max) |
+|---|---|
+| `gs_da3_po` | 0.79° / 7.7° → 0.80° / 6.3° |
+| `gs_da3_nozoom_po` | 0.74° / 2.7° → 0.42° / 2.3° (13 → 8 px) |
+| COLMAP (reference) | 0.11° (2 px) |
+
+- In the panels the floaters remain.
+- `gs_da3_nozoom_po` on IMG_4877 is the worst render of all: streaks across the whole image, even though its median
+  camera error is the lowest of the DA3 arms.
+- The recipe was not tuned (§5b), so this says "the InstantSplat-style correction at these settings", not "never".
+
+**The 0.5× photos do not destroy the result on the 2× views.**
+- With the 2× photos present: −0.22 dB (`gs_colmap` vs `gs_colmap_1x2x`).
+- Without them: +0.19 dB (`gs_colmap_nozoom` vs `gs_colmap_1x`).
+- LPIPS is slightly worse with the 0.5× photos both times: +0.006 / +0.009.
+- On the 0.5× test views they help, as expected: +0.75 / +1.45 dB.
+
+**Why no detail shows up.** Post-hoc analysis computed locally from the downloaded renders and the original photos;
+descriptive only. The renders' PSNR was reproduced exactly (17.241 vs 17.24), so the preprocessing matches.
+
+1. **The detail was available in principle.**
+   - Method: on a 7 × 7 grid of each held-out 2× view, at the depth of the scene centre and without an occlusion
+     test, we compared pixel sizes on the surface with the training photos.
+   - The finest training 2× pixel is 0.87× / 0.98× the test pixel (median).
+   - The finest 1× pixel is 1.43× / 1.89× the test pixel.
+2. **Exposure is not the limit.**
+   - A per-channel gain + offset fitted to each render raises PSNR by only 0.5–0.7 dB: the COLMAP arms reach 18.0–18.4
+     dB.
+   - PSNR is about the same with the sky masked out.
+3. **No arm reproduces the photo's fine detail.** Measured in the central half of each 2× view:
+   - **Fine band** (wavelengths 2–4 px): the render's detail correlates with the photo's at 0.12 in every COLMAP arm
+     (`1x` 0.119, `1x2x` 0.119, `1xv2x` 0.117).
+   - **Mid band** (4–8 px): 0.37 in every arm.
+   - **Placement:** the renders do have detail in the right places; the local amount of detail correlates at
+     0.75–0.89.
+   - **Not the photo's detail:** letting every 100 px tile shift by up to 4 px raises the correlation only to
+     0.38–0.52. `1x2x` is not better than `1x` there either: mean 0.45 vs 0.49.
+4. **The 1:1 crops show the same** (`detail_crops_colmap_arms.jpg`).
+   - Every COLMAP arm draws the shell and the coat of arms with the same needle-like streaks.
+   - The marble veining of the photo is missing in all of them, with or without the 2× photos.
+5. **Even the training photos are fitted at only 25.4–26.3 dB.**
+
+So the limit is the reconstruction, not the input resolution:
+- 3DGS's needles appear in views closer than most training photos.
+- The photos disagree with each other: people, clouds, exposure.
+
+At this quality, 4 extra 2× photos among 34–42 cannot show up.
+
+**Measurement note.** In the statue region, the renders of IMG_4883 sit about 3 px off the photo (IMG_4877: about
+1 px), in every arm (best global shift of the detail band). The evaluation camera is shared, so this lowers every arm's
+fine-detail score equally and does not change the comparisons.
+
+**Correction to the first run's diagnosis (item 3 above).**
+- `gs-report`'s camera check uses the harness' robust Sim(3) (RANSAC). The first, local check used a plain
+  least-squares Sim(3).
+- With the robust alignment, the zoomed photos barely move the bulk of DA3's cameras: median 0.74° → 0.79°.
+- But they create a few badly wrong ones: the maximum goes from 2.7° to 7.7° (IMG_4886 0.5×, IMG_4885 2×, IMG_4843 1×).
+- The least-squares medians (0.64° → 0.96°) were pulled by those outliers.
+- The conclusion holds (the zoomed photos degrade DA3's cameras), but in the form "a few bad cameras", not "all
+  cameras worse".
+
+**Limits:**
+- 1 scene and 2 test views.
+- One training per arm, so differences of a few tenths of a dB may be training randomness.
+- The arms were added after the first results.
+
+**Can be said:**
+- On this photo set, gsplat's standard recipe does not turn the 2× photos into measurable detail on the held-out 2×
+  views. This holds with COLMAP or DA3 cameras, and with or without the 0.5× photos.
+- A virtual 2× with no new optical detail does as well as the real 2× photos.
+- The detail limit is the reconstruction's own quality, not the photos' resolution.
+- Strong per-photo camera optimisation (lr 1e-3, untuned) does not bring DA3-Large's start to COLMAP's.
+
+**Cannot be said:**
+- that zoomed photos never help 3DGS. A cleaner capture, or a recipe that resolves detail at the test scale, could
+  differ.
+- anything beyond this scene.
+
+**3a is closed on this photo set.** No further arms: there are already 10 arms on 2 views.
 
 **Open (needs new photos, not code):** a cleaner dataset.
 - 1× / 2× pairs from the same spot instead of 0.5× / 2×, and 10 or more of them, so that there are enough held-out 2×
@@ -405,3 +560,97 @@ The focal lengths stay EXIF: the problem is DA3's poses, and the EXIF focal leng
   as #5 predicts.
 - These numbers are not final. "Common pixels" here are those of the two DA3 arms only; the full run, with the MVS
   arms, scores on the pixels all four arms cover.
+
+**Second run 2026-12-04 (notebook 13, commit fde5604, resumed; 12 passed / 1 GPU test skipped): all 4 arms ran, but
+the warp test is not valid as implemented. No conclusion either way.**
+
+Records: [reports/figures/zoom_detail/3b_mvs/](../reports/figures/zoom_detail/3b_mvs/)
+- `summary.md`, `warp.json` (every pair), `mvs_eval.log`;
+- `mvs_*_dense.json`, `sfm_all_model.json`;
+- panels as JPEG.
+
+Run facts:
+- PatchMatch + fusion: 719k points (`train`, 1637 s) and 681k (`nozoom`, 1484 s).
+- The Sim(3) residual is 0.0006–0.0007 for the MVS clouds and 0.006–0.008 for DA3's.
+
+| arm | points | in the detail region | coverage of the 2× views | warp error, own pixels (median) | warp error, common pixels (median) |
+|---|---|---|---|---|---|
+| `mvs` | 719k | 469k | 0.239 | 0.669 | 0.650 |
+| `mvs_nozoom` | 681k | 434k | 0.249 | 0.676 | 0.636 |
+| `da3` | 3.0M | 1.82M | 0.521 | 0.645 | 0.738 |
+| `da3_nozoom` | 3.0M | 1.68M | 0.504 | 0.636 | 0.782 |
+
+What `summary.md` reports on common pixels:
+- `mvs` vs `mvs_nozoom`: better in 1 / 4 pairs;
+- `da3` vs `da3_nozoom`: better in 4 / 4;
+- `mvs` vs `da3`: better in 4 / 4.
+
+**These counts rest on almost no pixels.**
+- "Common pixels" are scored only where the whole 7 × 7 SSIM window is valid in every arm.
+- IMG_4877: 1735 and 1917 pixels per pair (0.1% of the image).
+- IMG_4883: 10 and 9 pixels.
+- The other 4 pairs: 0 pixels (`nan`).
+- The rule of §5 (at least 6 of 8 pairs) cannot be evaluated.
+- Even on its own pixels, an MVS arm is scored on 0.7k–17k pixels per pair; a DA3 arm on 90k–296k.
+
+**Cause: the renderer's splat size rounds differently for the two kinds of cloud** (`warp.splat`).
+- Each point is drawn as a square of radius `floor(0.5 × footprint)`, where the footprint is the arm's median
+  nearest-neighbour spacing in pixels at that depth.
+- In the held-out 2× views (f = 2219 px, depth about 4.1–4.4):
+
+| clouds | footprint | radius | each point drawn as |
+|---|---|---|---|
+| MVS | 1.7–1.9 px | 0 | 1 pixel, about 1.8 px apart: a speckle covering about 24% of the surface |
+| DA3 | 2.4–2.6 px | 1 | 3 × 3 pixels: 52% coverage |
+
+- The panels show it: dots for MVS, blocks for DA3 (`panel_IMG_4877.jpg`, centre crops).
+- The 1× sources (footprint 0.9–1.6 px, 1 px splats) have holes too. Their visibility test then fails at every hole.
+- A 7 × 7 window is almost never fully inside an MVS speckle. So the common set nearly vanishes, and the arms are
+  drawn under different rules.
+- This is a measurement bug (the design in §4 intended splats that fill the gap between points), not a property of
+  the clouds.
+
+**What can still be read** (descriptive, on the like-for-like pairs, each drawn under the same rule):
+- `da3` vs `da3_nozoom`, own pixels (3 × 3 splats in both): better in 4 / 8 pairs, several of them by < 0.002.
+- The first run's DA3-only common pixels gave 2 / 8.
+- Either way: no gain from the zoomed photos for DA3's own cloud, as #5 predicts.
+- `mvs` vs `mvs_nozoom`, own pixels: better in 4 / 8 (all 4 on IMG_4883, none on IMG_4877). But the pixel sets are
+  tiny and differ between the arms, so this is uninformative.
+- The earlier reading "4 / 4 for `da3` on the MVS-covered pixels" (2026-12-04, from the log alone) rested on 3.7k
+  pixels in one view and 19 in the other. It is withdrawn.
+
+**Can be said:** none of the 3b comparisons is decided. MVS vs MVS is not measured; DA3 vs DA3 shows no gain.
+
+**Fix (implemented 2026-12-04, after seeing the second run's results; labelled so in `summary.md` / `warp.json`):**
+- **Square size** (`warp.splat`): radius `ceil((footprint − 1) / 2)`, so the square (side 2r + 1) is at least as
+  wide as the footprint and closes the gap to the next point. The z-buffer resolves the overlaps.
+- **Splat size** (`median_spacing(k=4)`): the median distance to the **4th** nearest point in the detail region, not
+  the nearest.
+  - DA3's cloud is merged from 42 overlapping depth maps. Its nearest neighbour is often a near-duplicate from another
+    view.
+  - Its render in the panels has a regular grid of holes even with 3 × 3 squares.
+  - On a regular grid, both distances are the grid step.
+  - The density column (nearest neighbour) is reported as before.
+- **The same rule for every arm**, in the held-out views and in the sources.
+
+**Checks, stated before the rerun** (`mvs-eval --min-fill 0.8 --min-common 1000`):
+- **Renders solid:** every arm's render of each held-out 2× view has fill ≥ 0.8.
+  - fill = covered pixels / covered pixels after closing holes up to 6 px;
+  - a speckle like this run's gives about 0.3.
+  - If the check fails, the summary says "the warp test is not valid" and no verdict is drawn.
+- **Measurable pair:** at least 1000 pixels whose 7 × 7 window every arm covers.
+
+**Decision:** the §5 rule, unchanged.
+- The zoomed arm needs the lower common-pixel error in at least 6 of the 8 pairs.
+- A pair that is not measurable counts for neither side, so the verdict is one of:
+  - "gain" (≥ 6 wins);
+  - "no gain" (6 is out of reach even if every unmeasurable pair were a win);
+  - "undecided".
+- `summary.md` adds a per-pair table and the verdicts. `warp.json` adds `renderer`, `checks`, `decisions`.
+
+Unit tests (`tests/test_zoomdetail.py`):
+- a plane sampled every 1.3 / 1.7 / 1.95 / 2.4 / 3.5 px renders without holes;
+- `fill_ratio` separates a speckle (0.25) from a surface (1.0);
+- the 4th-neighbour spacing of a two-view merged cloud is the sampling step.
+
+**Rerun:** only the scoring runs (§7). The clouds are in the second run's output.

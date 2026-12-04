@@ -1,8 +1,9 @@
 """GT-free geometry test of demo 3b (docs/ZOOM_DETAIL.md §4): how well does an arm's 3D point cloud re-predict a
 held-out photo?
 
-1. The cloud is rendered into the held-out photo's camera as a depth map (z-buffered square splats whose size follows
-   the cloud's point spacing, so a sparse cloud is not punished for holes it does not have).
+1. The cloud is rendered into the held-out photo's camera as a depth map: z-buffered squares at least as wide as the
+   cloud's point spacing in pixels, so neighbouring points close the gaps between them and every cloud renders as a
+   solid surface wherever it has points, whatever its density (`fill_ratio` checks it).
 2. Every pixel with a depth is projected into a source photo (another photo of the set, used only for its colours),
    kept if the source sees it (the same cloud rendered into the source, depth test) and coloured from the source.
 3. Error = 1 - SSIM (grey, 7 x 7 box) between the held-out photo and the warped source, over the pixels whose whole
@@ -30,14 +31,19 @@ def project(X, w2c, K):
 
 def splat(X, w2c, K, hw, spacing: float, colors=None, r_max: int = 4):
     """Z-buffer render of points: depth (H, W) (inf = empty) and, with `colors` (N, 3) float, the colour of the
-    nearest point per pixel (H, W, 3)."""
+    nearest point per pixel (H, W, 3).
+
+    Each point is drawn as a square of side 2r + 1 >= its footprint (`spacing` in pixels at its depth), i.e.
+    r = ceil((footprint - 1) / 2), at most `r_max`: neighbouring points close the gap between them, the z-buffer keeps
+    the nearest surface. (Until 2026-12-04 r = floor(footprint / 2): a footprint in [1, 2) px gave 1 px squares with
+    holes between them, so a cloud just below 2 px spacing rendered as a speckle; ZOOM_DETAIL.md §8, 3b.)"""
     H, W = int(hw[0]), int(hw[1])
     u, v, z = project(X, w2c, K)
     ok = (z > 1e-6) & torch.isfinite(u) & torch.isfinite(v) & (u > -r_max) & (u < W + r_max) & (v > -r_max) & (v < H + r_max)
     u, v, z = u[ok], v[ok], z[ok]
     col, row = torch.floor(u).long(), torch.floor(v).long()
     foot = spacing * float(K[0, 0]) / z.clamp_min(1e-9)
-    rad = torch.clamp(torch.floor(0.5 * foot), 0, r_max).long()
+    rad = torch.clamp(torch.ceil((foot - 1.0) / 2.0), 0, r_max).long()
     cols = colors[ok] if colors is not None else None
     buf = torch.full((H * W,), float("inf"), device=X.device, dtype=z.dtype)
 
@@ -62,6 +68,19 @@ def splat(X, w2c, K, hw, spacing: float, colors=None, r_max: int = 4):
             rgb[idx[win]] = cols[m][ins][win]
         rgb = rgb.view(H, W, -1)
     return buf.view(H, W), rgb
+
+
+def fill_ratio(depth, win: int = 7) -> float:
+    """How solid a rendered depth map is where it has points: covered pixels / pixels of the covered region after a
+    morphological closing with a win x win square (holes up to win - 1 px wide count as inside the region). 1 = solid;
+    a speckle of isolated 1 px points spaced 2 px apart gives about 0.25. nan if nothing is covered."""
+    m = torch.isfinite(depth).float()[None, None]
+    if not bool(m.any()):
+        return float("nan")
+    p = win // 2
+    dil = F.max_pool2d(F.pad(m, (p,) * 4, value=0.0), win, stride=1)
+    closed = -F.max_pool2d(F.pad(-dil, (p,) * 4, value=-1.0), win, stride=1)     # erosion; outside counts as covered
+    return float(m.sum() / closed.sum().clamp_min(1.0))
 
 
 def backward_warp(depth_t, K_t, w2c_t, img_s, depth_s, K_s, w2c_s, tol: float = 0.03):
@@ -101,16 +120,19 @@ def warp_error(target, warped, valid, win: int = 7):
     return (float("nan"), 0) if n == 0 else (float(1.0 - s[full].mean()), n)
 
 
-def median_spacing(P: np.ndarray, sample: int = 200_000, seed: int = 0) -> float:
-    """Median nearest-neighbour distance of a point cloud (on a random sample of query points)."""
+def median_spacing(P: np.ndarray, sample: int = 200_000, seed: int = 0, k: int = 1) -> float:
+    """Median distance from a point to its k-th nearest neighbour (on a random sample of query points). k = 1: the
+    usual density measure. k = 4: the gap between neighbouring surface samples, also for a cloud merged from several
+    overlapping views, whose nearest neighbour is often a near-duplicate from another view (the splat size of the warp
+    test; on a regular grid both are the grid step)."""
     from scipy.spatial import cKDTree
 
-    if len(P) < 2:
+    if len(P) < k + 1:
         return float("nan")
     rng = np.random.default_rng(seed)
     q = P[rng.choice(len(P), min(sample, len(P)), replace=False)]
-    d, _ = cKDTree(P).query(q, k=2)
-    return float(np.median(d[:, 1]))
+    d, _ = cKDTree(P).query(q, k=k + 1)
+    return float(np.median(d[:, k]))
 
 
 def roi_box(xyz: np.ndarray, lo_q: float = 5, hi_q: float = 95, margin: float = 0.1):

@@ -15,6 +15,7 @@ Demos, not enhancements of DA3 (docs/ZOOM_DETAIL.md §6). Notebooks 12_zoom_gs (
   python scripts/zoom_detail.py gs-report --work W --arm NAME=DIR ... --out DIR [--ref-sfm DIR] (+ camera check)
   python scripts/zoom_detail.py gs-video  --work W --arm NAME=DIR ... --out FILE.mp4
   python scripts/zoom_detail.py mvs-eval  --work W --eval-sfm DIR --arm NAME=da3:DIR|mvs:DIR ... --out DIR
+                                          [--splat-k 4 --min-fill 0.8 --min-common 1000]   (renders solid; §5 rule)
 """
 
 from __future__ import annotations
@@ -540,7 +541,7 @@ def cmd_mvs_eval(a):
     from da3.export import write_ply
     from da3.zoomdetail.colmap_io import load_sfm
     from da3.zoomdetail.geom import align_frames, sim3_points
-    from da3.zoomdetail.warp import backward_warp, in_box, median_spacing, roi_box, splat, warp_error
+    from da3.zoomdetail.warp import backward_warp, fill_ratio, in_box, median_spacing, roi_box, splat, warp_error
 
     ps = PhotoSet(a.work)
     ev = load_sfm(a.eval_sfm)
@@ -576,16 +577,19 @@ def cmd_mvs_eval(a):
         R, t, s, resid = align_frames(np.stack([cams[x] for x in shared]), np.stack([ev["w2c"][x] for x in shared]))
         Pe = sim3_points(P, R, t, s)
         inroi = in_box(Pe, box)
-        sp_roi = median_spacing(Pe[inroi]) if inroi.sum() >= 1000 else median_spacing(Pe)
+        Proi = Pe[inroi] if inroi.sum() >= 1000 else Pe
+        sp_roi = median_spacing(Proi)                       # density (nearest neighbour), reported
+        gap = median_spacing(Proi, k=a.splat_k)             # gap between surface samples: the splat size
         arms[name] = (Pe, C)
         info[name] = {"kind": kind, "source": str(src), "points": int(len(Pe)), "roi_points": int(inroi.sum()),
-                      "roi_spacing_rel": sp_roi / diag, "splat_spacing": sp_roi, "align_residual_rel": resid,
-                      "shared_cameras": len(shared)}
+                      "roi_spacing_rel": sp_roi / diag, "splat_spacing": gap, "splat_k": a.splat_k,
+                      "align_residual_rel": resid, "shared_cameras": len(shared)}
         sel = np.random.default_rng(0).choice(len(Pe), min(len(Pe), a.export_points), replace=False)
         (out / "aligned").mkdir(exist_ok=True)
         write_ply(out / "aligned" / f"{name}.ply", Pe[sel], C[sel])      # every arm in one frame (Blender, MeshLab)
         print(f"[mvs-eval] {name}: {len(Pe)} points ({int(inroi.sum())} in the detail region, spacing "
-              f"{1000 * sp_roi / diag:.2f} per mille of its diagonal); Sim(3) residual {resid:.4f}", flush=True)
+              f"{1000 * sp_roi / diag:.2f} per mille of its diagonal, splat size {1000 * gap / diag:.2f} = "
+              f"{a.splat_k}th neighbour); Sim(3) residual {resid:.4f}", flush=True)
     if not arms:
         raise SystemExit("no arm to evaluate")
     names = list(arms)
@@ -607,10 +611,12 @@ def cmd_mvs_eval(a):
             sp = info[name]["splat_spacing"]
             d_t, rgb_t = splat(X, w_t, K_t, hw, sp, col)
             info[name].setdefault("coverage", {})[t] = float(torch.isfinite(d_t).float().mean())
+            info[name].setdefault("fill", {})[t] = fill_ratio(d_t)
             renders.append((name, (rgb_t.cpu().numpy() * 255).astype(np.uint8), _depth_vis(d_t.cpu().numpy())))
             per_arm[name] = {}
             for s, (img_s, K_s, w_s) in srcs.items():
                 d_s, _ = splat(X, w_s, K_s, img_s.shape[:2], sp)
+                info[name].setdefault("fill_sources", {})[f"{t}<-{s}"] = fill_ratio(d_s)
                 per_arm[name][s] = backward_warp(d_t, K_t, w_t, img_s, d_s, K_s, w_s, a.tol)
             del X, col
         for s in sources[t]:
@@ -622,9 +628,11 @@ def cmd_mvs_eval(a):
                 e_own, n_own = warp_error(img_t, warped, valid)
                 e_com, n_com = warp_error(img_t, warped, common)
                 row["arms"][n] = {"err_own": e_own, "px_own": n_own, "err_common": e_com, "px_common": n_com}
+            row["common_windows"] = int(row["arms"][names[0]]["px_common"])   # the same mask for every arm
             pairs.append(row)
             print(f"[mvs-eval] {t} <- {s}: " + ", ".join(f"{n} {row['arms'][n]['err_common']:.4f}" for n in names)
-                  + f" (1 - SSIM on {row['common_px']} common pixels)", flush=True)
+                  + f" (1 - SSIM on {row['common_windows']} pixels whose 7 x 7 window every arm covers; "
+                  f"{row['common_px']} common pixels)", flush=True)
         panel_rows[t] = renders
         del per_arm, srcs
         torch.cuda.empty_cache()
@@ -635,33 +643,82 @@ def cmd_mvs_eval(a):
           "geometry. Error = 1 - SSIM (grey, 7 x 7) between the held-out photo and the warped one: lower = the geometry "
           "lines up better. `common` = only the pixels every arm covers (the fair comparison). Detail region = the "
           "sparse points the held-out photos see. Not an enhancement of DA3.", "",
-          "| arm | points | in the detail region | spacing (per mille of region) | coverage of the 2x views | "
+          f"Renderer: each point is a square at least as wide as the cloud's splat size (median distance to the "
+          f"{a.splat_k}th nearest point in the detail region), so every cloud renders solid where it has points "
+          f"(fix of 2026-12-04, after the second run: squares were rounded down and MVS rendered as a speckle; "
+          f"docs/ZOOM_DETAIL.md §8). Checks stated before the rerun: every arm's render of each 2x view has fill >= "
+          f"{a.min_fill} (covered / covered after closing 7 x 7 holes; a speckle gives ~0.3), and a pair is measurable "
+          f"with >= {a.min_common} pixels whose 7 x 7 window every arm covers.", "",
+          "| arm | points | in the detail region | spacing (per mille of region) | splat size (per mille) | "
+          "coverage of the 2x views | fill of the 2x views (min) | fill of the sources (min) | "
           "warp error, own pixels (median) | warp error, common pixels (median) | Sim(3) residual |",
-          "|---|---|---|---|---|---|---|---|"]
+          "|---|---|---|---|---|---|---|---|---|---|---|"]
+    meas = [p for p in pairs if p["common_windows"] >= a.min_common]
     summ = {}
     for n in names:
         eo = [p["arms"][n]["err_own"] for p in pairs if np.isfinite(p["arms"][n]["err_own"])]
-        ec = [p["arms"][n]["err_common"] for p in pairs if np.isfinite(p["arms"][n]["err_common"])]
+        ec = [p["arms"][n]["err_common"] for p in meas if np.isfinite(p["arms"][n]["err_common"])]
         i = info[n]
-        summ[n] = {**{k: v for k, v in i.items() if k != "coverage"}, "coverage": float(np.mean(list(i["coverage"].values()))),
+        summ[n] = {**{k: v for k, v in i.items() if k not in ("coverage", "fill", "fill_sources")},
+                   "coverage": float(np.mean(list(i["coverage"].values()))),
+                   "fill": i["fill"], "fill_min": float(np.nanmin(list(i["fill"].values()))),
+                   "fill_sources_min": float(np.nanmin(list(i["fill_sources"].values()))),
                    "err_own_median": float(np.median(eo)) if eo else float("nan"),
                    "err_common_median": float(np.median(ec)) if ec else float("nan")}
         r = summ[n]
-        md.append(f"| {n} | {r['points']} | {r['roi_points']} | {1000 * r['roi_spacing_rel']:.2f} | {r['coverage']:.3f} | "
-                  f"{r['err_own_median']:.4f} | {r['err_common_median']:.4f} | {r['align_residual_rel']:.4f} |")
-    md += ["", "Pairwise, common pixels (pairs where the first arm has the lower error; median difference):", ""]
+        md.append(f"| {n} | {r['points']} | {r['roi_points']} | {1000 * r['roi_spacing_rel']:.2f} | "
+                  f"{1000 * r['splat_spacing'] / diag:.2f} | {r['coverage']:.3f} | {r['fill_min']:.3f} | "
+                  f"{r['fill_sources_min']:.3f} | {r['err_own_median']:.4f} | {r['err_common_median']:.4f} | "
+                  f"{r['align_residual_rel']:.4f} |")
+    solid = all(summ[n]["fill_min"] >= a.min_fill for n in names)
+    md += ["", f"**Checks:** renders solid (fill >= {a.min_fill} for every arm and 2x view): "
+           f"**{'yes' if solid else 'NO, the warp test is not valid'}**; measurable pairs: **{len(meas)} / {len(pairs)}** "
+           f"(>= {a.min_common} common window pixels).", "",
+           "Per pair (1 - SSIM on the common pixels; lower = better):", "",
+           "| held-out | source | common window pixels | " + " | ".join(names) + " |",
+           "|---|---|---|" + "---|" * len(names)]
+    for p in pairs:
+        md.append(f"| {p['target']} | {p['source']} ({p['source_lens']}) | {p['common_windows']} | "
+                  + " | ".join(f"{p['arms'][n]['err_common']:.4f}" for n in names) + " |")
+    md += ["", "Pairwise, measurable pairs only (pairs where the first arm has the lower error; median difference):", ""]
     for x, y in (("mvs", "mvs_nozoom"), ("mvs", "da3"), ("da3", "da3_nozoom"), ("mvs_nozoom", "da3")):
         if x in summ and y in summ:
-            dd = [p["arms"][x]["err_common"] - p["arms"][y]["err_common"] for p in pairs
+            dd = [p["arms"][x]["err_common"] - p["arms"][y]["err_common"] for p in meas
                   if np.isfinite(p["arms"][x]["err_common"]) and np.isfinite(p["arms"][y]["err_common"])]
             if dd:
                 md.append(f"- {x} vs {y}: better in {sum(v < 0 for v in dd)} / {len(dd)} pairs, median difference "
                           f"{np.median(dd):+.4f}")
+    # §5 rule (stated before the runs): the zoomed arm has the lower common-pixel error in >= 6 of the 8 pairs
+    need = int(np.ceil(0.75 * len(pairs)))
+    decisions = {}
+    md += ["", f"Decisions (§5 rule, stated before the runs: lower common-pixel error in >= {need} of the {len(pairs)} "
+           f"pairs; a pair that is not measurable counts for neither side):", ""]
+    for x, y in (("mvs", "mvs_nozoom"), ("da3", "da3_nozoom")):
+        if x not in summ or y not in summ:
+            continue
+        dd = [p["arms"][x]["err_common"] - p["arms"][y]["err_common"] for p in meas
+              if np.isfinite(p["arms"][x]["err_common"]) and np.isfinite(p["arms"][y]["err_common"])]
+        wins, missing = sum(v < 0 for v in dd), len(pairs) - len(dd)
+        if not solid:
+            verdict = "not valid (renders not solid)"
+        elif wins >= need:
+            verdict = "gain"
+        elif wins + missing < need:
+            verdict = "no gain"
+        else:
+            verdict = f"undecided ({missing} pairs not measurable)"
+        decisions[f"{x}_vs_{y}"] = {"verdict": verdict, "wins": wins, "measurable": len(dd), "pairs": len(pairs),
+                                     "need": need}
+        md.append(f"- **{x} vs {y}: {verdict}** (better in {wins} of {len(dd)} measurable pairs, {len(pairs)} in all)")
     md += ["", "Sources per held-out photo (most shared sparse points): "
            + "; ".join(f"{t}: {', '.join(v)}" for t, v in sources.items())]
     (out / "summary.md").write_text("\n".join(md) + "\n")
     _jdump({"arms": summ, "pairs": pairs, "sources": sources, "targets": targets, "roi_box": [box[0].tolist(), box[1].tolist()],
-            "tol": a.tol}, out / "warp.json")
+            "tol": a.tol, "renderer": {"splat_k": a.splat_k, "radius": "ceil((footprint - 1) / 2)",
+                                       "fixed": "2026-12-04, after the second run (ZOOM_DETAIL.md §8)"},
+            "checks": {"min_fill": a.min_fill, "solid": solid, "min_common_px": a.min_common,
+                       "measurable_pairs": len(meas)},
+            "decisions": decisions}, out / "warp.json")
     for t, renders in panel_rows.items():
         photo = _label(_fit_w(ps.image(t), a.tile), f"{t} (held out)")
         rows = [[photo] + [_label(_fit_w(r, a.tile), n) for n, r, _ in renders],
@@ -775,6 +832,12 @@ def main():
     p.add_argument("--out", required=True)
     p.add_argument("--sources", type=int, default=4, help="source photos warped into each held-out photo")
     p.add_argument("--tol", type=float, default=0.03, help="relative depth tolerance of the visibility test")
+    p.add_argument("--splat-k", type=int, default=4,
+                   help="splat size = median distance to the k-th nearest point in the detail region")
+    p.add_argument("--min-fill", type=float, default=0.8,
+                   help="validity check: every arm's render of each held-out view at least this solid")
+    p.add_argument("--min-common", type=int, default=1000,
+                   help="a pair is measurable with at least this many pixels whose 7 x 7 window every arm covers")
     p.add_argument("--tile", type=int, default=560)
     p.add_argument("--export-points", type=int, default=5_000_000)
     p.add_argument("--device", default="cuda")

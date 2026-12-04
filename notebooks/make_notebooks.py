@@ -2620,12 +2620,13 @@ def run_jobs(jobs, cpu_slots=2):
     return failed'''
 
 
-def _zd_config(nb: str, out: str, extra: str) -> str:
-    """Configuration cell of notebooks 12 / 13: version guard, settings, resume, photo folder, the runner."""
+def _zd_config(nb: str, out: str, extra: str, version: str) -> str:
+    """Configuration cell of notebooks 12 / 13: version guard, settings, resume, photo folder, the runner.
+    `version`: this notebook's NB_VERSION (bump it whenever its cells change; the other notebook keeps its own)."""
     return r'''import torch, json, glob, time, subprocess
 from IPython.display import Image, Markdown, display
 T0 = time.time()
-NB_VERSION = "2026-12-04"   # the cells of this notebook; must match the repo's notebooks/__NB__.ipynb
+NB_VERSION = "__VERSION__"   # the cells of this notebook; must match the repo's notebooks/__NB__.ipynb
 _repo_nb = "".join("".join(c["source"]) for c in json.load(open("notebooks/__NB__.ipynb"))["cells"])
 assert f'NB_VERSION = "{NB_VERSION}"' in _repo_nb, (
     "These notebook cells are older (or newer) than the repo: File > Import Notebook > notebooks/__NB__.ipynb")
@@ -2656,7 +2657,8 @@ if not PHOTOS:
     PHOTOS = os.path.dirname(_hits[0])
 print("photos:", PHOTOS, "| GPUs:", NGPU, "| model:", MODEL, DA3_MODE, "| time budget", STOP_H, "h")
 OUT_OF_TIME = False
-'''.replace("__NB__", nb).replace("__OUT__", out).replace("__EXTRA__", extra.strip("\n")) + _ZD_COMMON
+'''.replace("__NB__", nb).replace("__OUT__", out).replace("__EXTRA__", extra.strip("\n")).replace(
+        "__VERSION__", version) + _ZD_COMMON
 
 
 _ZD_PREPARE_MD = """### Photos: working copies, EXIF intrinsics, the fixed hold-out
@@ -2686,9 +2688,19 @@ Plan, metrics, what can be claimed: `docs/ZOOM_DETAIL.md`. Runs in parallel with
 | `gs_da3_nozoom` | DA3 on the 38 non-zoomed photos | 38 photos (no 2×) |
 | `gs_colmap` | COLMAP SfM on the 42 photos (EXIF focal fixed) | 42 photos |
 | `da3_points` | DA3's points as Gaussians, no training | (reference) |
+| `gs_colmap_nozoom` *(exploratory)* | COLMAP SfM on the 38 non-zoomed photos | 38 photos (no 2×) |
+| `gs_da3_po` *(exploratory)* | as `gs_da3`, strong camera correction | 42 photos |
+| `gs_da3_nozoom_po` *(exploratory)* | as `gs_da3_nozoom`, strong camera correction | 38 photos (no 2×) |
 
 Same recipe for every trained arm (15k steps, gsplat's densification, anti-aliased rasterisation, per-photo camera
-refinement). **Test:** the held-out 2× photos IMG_4877 / IMG_4883 (+ the 0.5× IMG_4878 / IMG_4884): COLMAP on all 46
+refinement).
+
+**Exploratory arms** (added 2026-12-04 after the first run; rules stated before they ran: `docs/ZOOM_DETAIL.md` §5b).
+- The first run found DA3's cameras about 1° off (floaters).
+- `gs_colmap_nozoom` asks whether 3DGS uses the 2× photos when the cameras are good.
+- The `_po` arms correct DA3's cameras much harder: one Adam per photo, lr 1e-3 → 1e-5 instead of 2e-5 → 2e-6.
+
+**Resume from the first run:** attach its output and set `RESUME_FROM`. Only the new arms run, ~1.5 h. **Test:** the held-out 2× photos IMG_4877 / IMG_4883 (+ the 0.5× IMG_4878 / IMG_4884): COLMAP on all 46
 photos gives their cameras, aligned into each arm (Sim(3) on the shared training cameras), then refined with the
 Gaussians frozen; PSNR / SSIM / LPIPS. 2 test views: descriptive, no statistics.
 
@@ -2697,6 +2709,7 @@ Gaussians frozen; PSNR / SSIM / LPIPS. 2 test views: descriptive, no statistics.
 | install, gsplat CUDA compile (once), tests | ~15-20 min |
 | photos; COLMAP SfM `all` + `train` (CPU, background) ‖ DA3 passes (GPU) | ~20 min |
 | 3 trainings, 2 at a time (+ `da3_points`), test views | ~1.5-2.5 h |
+| exploratory: SfM `nozoom` (CPU) + 3 trainings, test views | ~1-1.5 h |
 | report, panels, fly-through video | ~5 min |
 
 Settings: **GPU T4 ×2** (one works, slower), **Internet on**, the Fountain_Zoom photos attached as input."""),
@@ -2705,8 +2718,12 @@ Settings: **GPU T4 ×2** (one works, slower), **Internet on**, the Fountain_Zoom
     code(_zd_config("12_zoom_gs", "/kaggle/working/zoom_gs", r'''
 STEPS = 15000          # 3DGS iterations of every trained arm
 ARMS = ["gs_da3", "gs_da3_nozoom", "gs_colmap", "da3_points"]
+EXPLORATORY = True     # + the arms added after the first run (ZOOM_DETAIL.md §5b); a resumed session runs only these
+if EXPLORATORY:
+    ARMS += ["gs_da3_po", "gs_da3_nozoom_po", "gs_colmap_nozoom"]
+PO_ARGS = ["--pose-lr", 1e-3, "--pose-lr-final", 1e-5, "--pose-per-camera"]   # strong camera correction (_po arms)
 VIDEO = True           # fly-through along the 1x photos into a held-out 2x view, every arm side by side
-''')),
+''', "2026-12-04b")),
     md("""### Install: gsplat (CUDA kernels compiled once, here), LPIPS, pycolmap (CPU); unit tests
 gsplat compiles its CUDA kernels on first use (~10 min, only for this GPU's architecture); the training processes
 reuse the compiled kernels. The tests include a short gsplat training on the GPU."""),
@@ -2742,9 +2759,15 @@ start cameras. `--max-minutes` stops a training early only if the session's budg
     "gs_colmap": (["--subset", "train", "--init", f"colmap:{D('sfm_train')}", "--steps", STEPS], ["sfm_train"]),
     "da3_points": (["--subset", "train", "--init", f"da3:{D('da3_train')}", "--steps", 0, "--sh-degree", 0,
                     "--init-opacity", 0.9, "--max-init", 3_000_000], ["da3_train"]),
+    # exploratory (§5b): the DA3 starts with strong camera correction; the COLMAP start without the 2x photos (own SfM)
+    "gs_da3_po": (["--subset", "train", "--init", f"da3:{D('da3_train')}", "--steps", STEPS, *PO_ARGS], ["da3_train"]),
+    "gs_da3_nozoom_po": (["--subset", "nozoom", "--init", f"da3:{D('da3_nozoom')}", "--steps", STEPS, *PO_ARGS],
+                         ["da3_nozoom"]),
+    "gs_colmap_nozoom": (["--subset", "nozoom", "--init", f"colmap:{D('sfm_nozoom')}", "--steps", STEPS], ["sfm_nozoom"]),
 }
+SFM = ["train", "all"] + (["nozoom"] if "gs_colmap_nozoom" in ARMS else [])
 jobs = [Job(f"sfm_{s}", [PY, Z, "sfm", "--work", WORK, "--subset", s, "--out", D(f"sfm_{s}")],
-            D(f"sfm_{s}", "model.json"), gpu=False) for s in ("train", "all")]
+            D(f"sfm_{s}", "model.json"), gpu=False) for s in SFM]
 jobs += [Job(f"da3_{s}", [PY, Z, "da3", "--work", WORK, "--subset", s, "--out", D(f"da3_{s}"), "--weights",
                           f"official:{MODEL}", "--mode", DA3_MODE], D(f"da3_{s}", "cameras.json")) for s in ("train", "nozoom")]
 for arm in ARMS:
@@ -2759,7 +2782,7 @@ try:
 except OutOfTime as e:
     OUT_OF_TIME, FAILED = True, []
     print("NOT FINISHED:", e)
-for s in ("all", "train"):
+for s in SFM:
     if is_done(D(f"sfm_{s}", "model.json")):
         m = json.load(open(D(f"sfm_{s}", "model.json")))
         print(f"COLMAP {s}: {m['registered']} / {m['total']} photos registered, unregistered {m['unregistered']}")
@@ -2821,7 +2844,7 @@ Settings: **GPU T4 ×2** (one works, slower), **Internet on**, the Fountain_Zoom
 MAX_IMAGE_SIZE = -1    # PatchMatch resolution (-1 = MAX_SIZE, the prepared photos)
 MESH = False           # also Poisson meshes of the MVS clouds (CPU, 10-30 min each; for Blender only, never scored)
 SOURCES = 4            # training photos warped into each held-out photo
-''')),
+''', "2026-12-04")),
     md("""### Install: pycolmap with CUDA (PatchMatch stereo needs it); unit tests
 `pycolmap-cuda12` in this Python; if it has no CUDA build here, a Python 3.12 side environment runs COLMAP (SfM and
 stereo) and everything else stays in this Python."""),

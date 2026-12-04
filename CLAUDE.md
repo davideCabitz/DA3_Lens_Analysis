@@ -107,7 +107,12 @@ Next: reports/enhancement_5_zoomnest.md + slides. Then demos 3a / 3b (implemente
 all methods published): is the zoom detail usable *outside* DA3 with DA3 as the start? 3a = gsplat 3DGS from DA3-Large
 with / without the 2x photos vs a COLMAP start (notebook 12_zoom_gs); 3b = COLMAP PatchMatch MVS with / without the 2x
 photos vs DA3's cloud, GT-free warp test (13_zoom_mvs); same Fountain_Zoom hold-out; decision rules stated before the
-runs: [docs/ZOOM_DETAIL.md](docs/ZOOM_DETAIL.md) §5.
+runs: [docs/ZOOM_DETAIL.md](docs/ZOOM_DETAIL.md) §5. 3a run 2026-12-04: no clear gain (mixed signs); DA3 start −2.45 dB
+vs COLMAP start (floaters: DA3-Large cameras ~1° / 12-18 px off, the zoomed photos make them worse -> comparison
+confounded); records `reports/figures/zoom_detail/3a_gs/`, ZOOM_DETAIL.md §8. Exploratory 3a arms (§5b, rules stated
+before running): `gs_colmap_nozoom`, `gs_da3_po` / `gs_da3_nozoom_po` (strong per-photo camera correction); notebook 12
+NB_VERSION 2026-12-04b, resume from the first output. 3b first run: MVS fusion output failed (pycolmap 4.x
+`output_type`, fixed); DA3 arms preliminary no gain (2 / 8); rerun pending.
 
 ## Repository layout
 

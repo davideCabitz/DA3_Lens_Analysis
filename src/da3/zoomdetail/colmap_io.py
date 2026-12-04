@@ -231,7 +231,20 @@ def dense(sfm_dir, out, workspace=None, max_image_size: int = -1, poisson: bool 
     t_pm = time.time()
     fo = pycolmap.StereoFusionOptions()
     fused = out / "fused.ply"
-    _call(pycolmap.stereo_fusion, str(fused), str(mvs), options=fo)
+    if fused.is_dir():          # a binary model written there by an older call
+        shutil.rmtree(fused)
+    elif fused.exists():
+        fused.unlink()
+    # Recent pycolmap (4.2.1 on Kaggle) writes a binary model into an existing *directory* by default (output_type
+    # "bin": the first 13 run failed there, 2026-12-04); "ply" writes the point cloud (+ .vis). Versions without
+    # the output_type argument (dropped by _call) write a PLY when the path is not a directory.
+    rec = _call(pycolmap.stereo_fusion, str(fused), str(mvs), options=fo, output_type="ply")
+    if not (fused.exists() and fused.stat().st_size > 0):    # no PLY written: export the returned fused points
+        if rec is None or not hasattr(rec, "export_PLY"):
+            raise SystemExit(f"[dense] stereo fusion wrote no {fused} and returned no reconstruction")
+        rec.export_PLY(str(fused))
+        log(f"[dense] {out.name}: fused points exported from the returned reconstruction")
+    fused.with_name(fused.name + ".vis").unlink(missing_ok=True)   # per-point visibility: not used, tens of MB
     t_fu = time.time()
     mesh = None
     if poisson and hasattr(pycolmap, "poisson_meshing"):

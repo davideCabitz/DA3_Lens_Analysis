@@ -1,0 +1,24 @@
+{
+ "arm": "da3_points",
+ "init": "da3:/kaggle/working/zoom_gs/da3_train",
+ "subset": "train",
+ "photos": 42,
+ "zoomed_photos": 4,
+ "start_points": 3000000,
+ "steps": 0,
+ "steps_done": 0,
+ "train_s": 0.1,
+ "gaussians": 3000000,
+ "ply_properties": 17,
+ "mode": "antialiased",
+ "pose_opt": true,
+ "pose_lr": 2e-05,
+ "camera_shift_rel_median": 0.0,
+ "history": {
+  "step": [],
+  "loss": [],
+  "psnr": [],
+  "gaussians": [],
+  "elapsed_s": []
+ }
+}

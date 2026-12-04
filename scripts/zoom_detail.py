@@ -9,8 +9,9 @@ Demos, not enhancements of DA3 (docs/ZOOM_DETAIL.md §6). Notebooks 12_zoom_gs (
   python scripts/zoom_detail.py dense     --sfm DIR --out DIR [--workspace /tmp/...] [--poisson] (pycolmap-cuda12)
   python scripts/zoom_detail.py da3       --work W --subset train|nozoom --out DIR [--weights official:da3-large]
   python scripts/zoom_detail.py gs-train  --work W --subset train --init da3:DIR|colmap:DIR --out DIR [--steps N]
+                                          [--pose-lr 1e-3 --pose-lr-final 1e-5 --pose-per-camera]   (exploratory arms)
   python scripts/zoom_detail.py gs-eval   --work W --arm-dir DIR --eval-sfm DIR
-  python scripts/zoom_detail.py gs-report --work W --arm NAME=DIR ... --out DIR
+  python scripts/zoom_detail.py gs-report --work W --arm NAME=DIR ... --out DIR [--ref-sfm DIR] (+ camera check)
   python scripts/zoom_detail.py gs-video  --work W --arm NAME=DIR ... --out FILE.mp4
   python scripts/zoom_detail.py mvs-eval  --work W --eval-sfm DIR --arm NAME=da3:DIR|mvs:DIR ... --out DIR
 """
@@ -194,7 +195,7 @@ def cmd_gs_train(a):
     res = gs.train([ps.image(s) for s in stems], np.stack([ps.K(s) for s in stems]), w2c0, xyz, rgb, dev,
                    steps=a.steps, sh_degree=a.sh_degree, pose_opt=not a.no_pose_opt, pose_lr=a.pose_lr,
                    init_opacity=a.init_opacity, max_init=a.max_init, mode=a.mode, max_minutes=a.max_minutes,
-                   seed=a.seed, log=log)
+                   seed=a.seed, pose_lr_final=a.pose_lr_final, pose_per_camera=a.pose_per_camera, log=log)
     n_props = gs.write_ply(out / "gaussians.ply", res["params"])   # the only copy: evaluation and video read it
     moved = [float(np.linalg.norm(np.linalg.inv(res["w2c"][i])[:3, 3] - np.linalg.inv(w2c0[i])[:3, 3]))
              / res["scene_scale"] for i in range(len(stems))]
@@ -205,7 +206,9 @@ def cmd_gs_train(a):
             "zoomed_photos": sum(ps.by_stem[s]["zoomed"] for s in stems), "start_points": int(len(xyz)),
             "steps": a.steps, "steps_done": res["steps_done"], "train_s": res["train_s"],
             "gaussians": int(len(res["params"]["means"])), "ply_properties": n_props, "mode": a.mode,
-            "pose_opt": not a.no_pose_opt, "pose_lr": a.pose_lr, "camera_shift_rel_median": float(np.median(moved)),
+            "pose_opt": not a.no_pose_opt, "pose_lr": a.pose_lr,
+            "pose_lr_final": a.pose_lr_final if a.pose_lr_final is not None else a.pose_lr / 10,
+            "pose_per_camera": bool(a.pose_per_camera), "camera_shift_rel_median": float(np.median(moved)),
             "history": res["history"]}, out / "train.json")
     log(f"[gs] {out.name}: done, {len(res['params']['means'])} Gaussians, {res['train_s'] / 60:.1f} min; "
         f"median camera refinement {np.median(moved):.4f} x scene size")
@@ -253,6 +256,77 @@ def cmd_gs_eval(a):
             "pose_steps": a.pose_steps}, arm / "eval" / "eval.json")
 
 
+def _camera_check(ps, arms, evals, ref_sfm=""):
+    """Per arm: its training cameras (start and trained) against the COLMAP model of all photos, after a Sim(3) on the
+    camera centres. Diagnoses a start whose cameras are too coarse for photometric fitting (floaters)."""
+    from da3.zoomdetail.colmap_io import load_sfm
+    from da3.zoomdetail.geom import align_frames, centres, rotation_angle_deg, sim3_cameras
+
+    ref_path = ref_sfm or next(iter(evals.values())).get("eval_model", "")
+    if not ref_path or not Path(ref_path).exists():
+        print(f"[gs-report] no COLMAP reference model at {ref_path!r}: camera check skipped")
+        return {}
+    ref = load_sfm(ref_path)
+    out = {}
+    for name in evals:
+        f = Path(arms[name]) / "cameras.json"
+        if not f.exists():
+            continue
+        c = json.loads(f.read_text())
+        stems = [s for s in c["stems"] if s in ref["w2c"]]
+        if len(stems) < 3 or "w2c_start" not in c:
+            continue
+        idx = [c["stems"].index(s) for s in stems]
+        dst = np.stack([ref["w2c"][s] for s in stems])
+        Cd = centres(dst)
+        radius = float(np.median(np.linalg.norm(Cd - Cd.mean(0), axis=1))) or 1.0
+        fx = np.array([ps.K(s)[0, 0] for s in stems])
+        row = {}
+        for when, key in (("start", "w2c_start"), ("trained", "w2c")):
+            src = np.asarray(c[key], np.float64)[idx]
+            R, t, s, _ = align_frames(src, dst)
+            al = sim3_cameras(src, R, t, s)
+            rot = np.array([rotation_angle_deg(al[i][:3, :3], dst[i][:3, :3]) for i in range(len(stems))])
+            cen = np.linalg.norm(centres(al) - Cd, axis=1) / radius
+            px = np.radians(rot) * fx
+            row[when] = {"rot_deg_median": float(np.median(rot)), "rot_deg_max": float(rot.max()),
+                         "rot_px_median": float(np.median(px)), "rot_px_max": float(px.max()),
+                         "centre_rel_median": float(np.median(cen)), "centre_rel_max": float(cen.max()),
+                         "worst": [f"{stems[i]} ({ps.by_stem[stems[i]]['lens']}) {rot[i]:.1f} deg"
+                                   for i in np.argsort(-rot)[:3]],
+                         "per_photo": {s: {"rot_deg": float(rot[i]), "centre_rel": float(cen[i])}
+                                       for i, s in enumerate(stems)}}
+        ratio = []
+        init = json.loads((Path(arms[name]) / "train.json").read_text()).get("init", "") \
+            if (Path(arms[name]) / "train.json").exists() else ""
+        if init.startswith("da3:") and (Path(init.split(":", 1)[1]) / "cameras.json").exists():
+            d = json.loads((Path(init.split(":", 1)[1]) / "cameras.json").read_text())
+            ratio = [float(v) for s, v in d.get("focal_ratio_da3_exif", {}).items() if s in stems]
+        row["focal_ratio_min"] = min(ratio) if ratio else None
+        row["focal_ratio_max"] = max(ratio) if ratio else None
+        out[name] = row
+    return out
+
+
+# Arms added after the first run (2026-12-04), designed after seeing its results: reported as exploratory
+# (ZOOM_DETAIL.md §5b, rules stated before they ran).
+EXPLORATORY_ARMS = ("gs_colmap_nozoom", "gs_da3_po", "gs_da3_nozoom_po")
+
+
+def _rule_5(evals, x, y, targets) -> tuple[str, list[str]]:
+    """ZOOM_DETAIL.md §5 rule: x beats y on every held-out 2x photo in all of PSNR, SSIM, LPIPS -> "gain"; y beats x
+    everywhere -> "loss"; else "no clear gain". Also the per-view signs."""
+    signs, wins, n = [], 0, 0
+    for v in targets:
+        rx, ry = evals[x]["views"][v], evals[y]["views"][v]
+        w = [rx["psnr"] > ry["psnr"], rx["ssim"] > ry["ssim"], rx["lpips"] < ry["lpips"]]
+        wins, n = wins + sum(w), n + 3
+        signs.append(f"{v}: PSNR {rx['psnr'] - ry['psnr']:+.2f}, SSIM {rx['ssim'] - ry['ssim']:+.4f}, "
+                     f"LPIPS {rx['lpips'] - ry['lpips']:+.4f}")
+    verdict = "gain" if n and wins == n else "loss" if n and wins == 0 else "no clear gain"
+    return verdict, signs
+
+
 def cmd_gs_report(a):
     ps = PhotoSet(a.work)
     arms = _arms(a.arm)
@@ -275,8 +349,8 @@ def cmd_gs_report(a):
           "same for every arm). Primary: the held-out **2x** photos (detail). PSNR / SSIM higher = better, LPIPS lower "
           "= better. Setting: released DA3 weights run by us [official]; not an enhancement of DA3 "
           "(docs/ZOOM_DETAIL.md).", "",
-          "| arm | start | photos (zoomed) | steps | Gaussians | train min | 2x: PSNR | 2x: SSIM | 2x: LPIPS | 0.5x: PSNR | "
-          "0.5x: LPIPS |", "|---|---|---|---|---|---|---|---|---|---|---|"]
+          "| arm | start | photos (zoomed) | camera lr (start -> end) | steps | Gaussians | train min | 2x: PSNR | "
+          "2x: SSIM | 2x: LPIPS | 0.5x: PSNR | 0.5x: LPIPS |", "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     summ = {}
     for name, e in evals.items():
         tr = trains[name]
@@ -286,7 +360,12 @@ def cmd_gs_report(a):
                       "psnr_wide": m("psnr", wide), "lpips_wide": m("lpips", wide), "gaussians": tr["gaussians"],
                       "train_min": tr["train_s"] / 60, "photos": tr["photos"], "zoomed": tr["zoomed_photos"]}
         r = summ[name]
-        md.append(f"| {name} | {tr['init'].split(':')[0]} | {tr['photos']} ({tr['zoomed_photos']}) | {tr['steps_done']} | "
+        lr0 = tr.get("pose_lr", 2e-5)
+        lr1 = tr.get("pose_lr_final", lr0 / 10)
+        cam_lr = (f"{lr0:.0e} -> {lr1:.0e}" + (", per photo" if tr.get("pose_per_camera") else "")
+                  if tr.get("pose_opt", True) and tr["steps_done"] else "-")
+        md.append(f"| {name}{' (exploratory)' if name in EXPLORATORY_ARMS else ''} | {tr['init'].split(':')[0]} | "
+                  f"{tr['photos']} ({tr['zoomed_photos']}) | {cam_lr} | {tr['steps_done']} | "
                   f"{tr['gaussians']} | {r['train_min']:.0f} | {r['psnr_2x']:.2f} | {r['ssim_2x']:.4f} | "
                   f"{r['lpips_2x']:.4f} | {r['psnr_wide']:.2f} | {r['lpips_wide']:.4f} |")
     md += ["", "Per view:", "", "| arm | view | lens | PSNR | SSIM | LPIPS | coverage | test-camera refinement (deg / x scene) |",
@@ -297,14 +376,58 @@ def cmd_gs_report(a):
             md.append(f"| {name} | {v} | {r['lens']} | {r['psnr']:.2f} | {r['ssim']:.4f} | {r['lpips']:.4f} | "
                       f"{r['coverage']:.3f} | {r['pose']['rot_deg']:.2f} / {r['pose']['trans_rel']:.4f} |")
     pairs = [("gs_da3", "gs_da3_nozoom", "the zoomed photos (DA3 start)"), ("gs_da3", "gs_colmap", "DA3 vs COLMAP start"),
-             ("gs_da3", "da3_points", "training vs DA3's points as they are")]
+             ("gs_da3", "da3_points", "training vs DA3's points as they are"),
+             ("gs_colmap", "gs_colmap_nozoom", "the zoomed photos (COLMAP start) [exploratory]"),
+             ("gs_da3_po", "gs_da3", "strong vs standard camera correction (DA3 start) [exploratory]"),
+             ("gs_da3_po", "gs_colmap", "DA3 start with strong camera correction vs COLMAP start [exploratory]"),
+             ("gs_da3_po", "gs_da3_nozoom_po", "the zoomed photos (DA3 start, strong camera correction) [exploratory]")]
     md += ["", "Differences on the held-out 2x photos (mean of the views; descriptive, 2 views: no statistics):", ""]
     for x, y, what in pairs:
         if x in summ and y in summ:
             md.append(f"- {what}: {x} - {y}: PSNR {summ[x]['psnr_2x'] - summ[y]['psnr_2x']:+.2f} dB, SSIM "
                       f"{summ[x]['ssim_2x'] - summ[y]['ssim_2x']:+.4f}, LPIPS {summ[x]['lpips_2x'] - summ[y]['lpips_2x']:+.4f}")
+    decisions = {}
+    md += ["", "Decisions (rules stated before the runs; 2 test views, descriptive):", ""]
+    for key, x, y, what in (("rule_5", "gs_da3", "gs_da3_nozoom", "§5, registered: zoomed photos, DA3 start"),
+                            ("E1", "gs_colmap", "gs_colmap_nozoom", "§5b E1, exploratory: zoomed photos, COLMAP start"),
+                            ("E3", "gs_da3_po", "gs_da3_nozoom_po",
+                             "§5b E3, exploratory: zoomed photos, DA3 start with strong camera correction")):
+        if x in evals and y in evals and targets:
+            verdict, signs = _rule_5(evals, x, y, targets)
+            decisions[key] = {"x": x, "y": y, "verdict": verdict, "views": signs}
+            md.append(f"- **{what}** ({x} vs {y}): **{verdict}** ({'; '.join(signs)})")
+    if "gs_da3_po" in summ and "gs_colmap" in summ and targets:
+        d = summ["gs_da3_po"]["psnr_2x"] - summ["gs_colmap"]["psnr_2x"]
+        verdict = "as good as the COLMAP start" if abs(d) <= 0.5 else (
+            "COLMAP start better" if d < 0 else "DA3 start better")
+        decisions["E2"] = {"x": "gs_da3_po", "y": "gs_colmap", "psnr_2x_diff": d, "verdict": verdict}
+        md.append(f"- **§5b E2, exploratory: DA3 start with strong camera correction vs COLMAP start** (mean 2x PSNR "
+                  f"within 0.5 dB): **{verdict}** ({d:+.2f} dB)")
+    try:                       # a diagnostic: it must never cost the report
+        cam = _camera_check(ps, arms, evals, a.ref_sfm)
+    except Exception as exc:   # noqa: BLE001
+        print(f"[gs-report] camera check failed ({type(exc).__name__}: {exc}): skipped")
+        cam = {}
+    if cam:
+        md += ["", "Training cameras vs COLMAP on all photos (EXIF intrinsics fixed), after a Sim(3) on the camera centres: "
+               "at the start and after training. Rotation in degrees and in pixels at each photo's EXIF focal length; "
+               "centre error relative to the median camera distance from the centroid; focal = the start's focal length / "
+               "EXIF (DA3's camera head; the training itself uses EXIF). 3DGS needs about 1 px of consistency.", "",
+               "| arm | cameras | rotation deg: median / max | rotation px: median / max | centre error: median / max | "
+               "start focal / EXIF: min-max | worst photos |", "|---|---|---|---|---|---|---|"]
+        for name, c in cam.items():
+            for when in ("start", "trained"):
+                r = c[when]
+                md.append(f"| {name} | {when} | {r['rot_deg_median']:.2f} / {r['rot_deg_max']:.2f} | "
+                          f"{r['rot_px_median']:.0f} / {r['rot_px_max']:.0f} | {r['centre_rel_median']:.3f} / "
+                          f"{r['centre_rel_max']:.3f} | " + (f"{c['focal_ratio_min']:.3f}-{c['focal_ratio_max']:.3f}"
+                                                             if when == "start" and c["focal_ratio_min"] is not None else "") +
+                          f" | {', '.join(r['worst'])} |")
+    md += ["", "Training-view fit (PSNR on the training photos, last logged step): " +
+           ", ".join(f"{n} {trains[n]['history']['psnr'][-1]:.2f}" for n in evals if trains[n]["history"]["psnr"])]
     (out / "summary.md").write_text("\n".join(md) + "\n")
-    _jdump({"arms": summ, "views": {n: e["views"] for n, e in evals.items()}}, out / "summary.json")
+    _jdump({"arms": summ, "views": {n: e["views"] for n, e in evals.items()}, "cameras": cam, "decisions": decisions,
+            "exploratory": [n for n in evals if n in EXPLORATORY_ARMS]}, out / "summary.json")
     # panels: photo | arms, full view and the centre crop
     for v in views:
         tiles = [("photo", ps.image(v))] + [(n, cv2.cvtColor(cv2.imread(str(Path(arms[n]) / "eval" / f"{v}.png")),
@@ -580,7 +703,10 @@ def main():
     p.add_argument("--steps", type=int, default=15000)
     p.add_argument("--sh-degree", type=int, default=3)
     p.add_argument("--no-pose-opt", action="store_true")
-    p.add_argument("--pose-lr", type=float, default=2e-5)
+    p.add_argument("--pose-lr", type=float, default=2e-5, help="camera refinement lr at the start")
+    p.add_argument("--pose-lr-final", type=float, default=None, help="... at the end (default: --pose-lr / 10)")
+    p.add_argument("--pose-per-camera", action="store_true",
+                   help="one Adam per photo, stepped only when it is drawn (strong camera correction, §5b)")
     p.add_argument("--init-opacity", type=float, default=0.1)
     p.add_argument("--max-init", type=int, default=600_000)
     p.add_argument("--mode", choices=["antialiased", "classic"], default="antialiased")
@@ -602,6 +728,7 @@ def main():
     p.add_argument("--arm", nargs="+", required=True, help="NAME=DIR")
     p.add_argument("--out", required=True)
     p.add_argument("--tile", type=int, default=560)
+    p.add_argument("--ref-sfm", default="", help="COLMAP model for the camera check (default: the arms' eval model)")
     p.set_defaults(fn=cmd_gs_report)
 
     p = sub.add_parser("gs-video")

@@ -146,8 +146,20 @@ Top 3 from the multi-agent study (docs/da3_enhancement_report.md §4–5). Run t
         warp), `scripts/zoom_detail.py`, `tests/test_zoomdetail.py`, notebooks `12_zoom_gs` (3a: gsplat from DA3 with /
         without the 2x photos, vs COLMAP start) and `13_zoom_mvs` (3b: COLMAP MVS with / without the 2x photos vs DA3's
         cloud, GT-free warp test); decision rules stated before the runs (ZOOM_DETAIL.md §5)
-  - [ ] run 12 and 13 in parallel on Kaggle (2x T4; partner's account for one of them if needed); send both zips
-  - [ ] results into ZOOM_DETAIL.md §8; figures (panels, fly-through) for the #5 report / slides
+  - [x] 12 run 2026-12-04 (3a): **no clear gain** (§5 rule, mixed signs). The DA3 start loses 2.45 dB to the COLMAP
+        start (floaters): DA3-Large's cameras are ~1° / 12-18 px off, the training's pose refinement (lr 2e-5) barely
+        moves them, and the 2x photos make them worse (median 0.64° -> 0.96°, max 2.5° -> 7.1°), which confounds the
+        registered comparison. Records + panels in `reports/figures/zoom_detail/3a_gs/`; ZOOM_DETAIL.md §8.
+        `gs-report` now prints the camera check itself.
+  - [x] 13 first run 2026-12-04: MVS arms failed when writing `fused.ply` (pycolmap 4.2.1 `stereo_fusion` defaults
+        to `output_type="bin"` = a model directory); fixed in `colmap_io.dense` (`output_type="ply"` + export
+        fallback). DA3 arms ran: preliminary no gain (2 / 8 pairs), final with all 4 arms
+  - [ ] 13 rerun (no re-import; `RESUME_FROM` = first output; PatchMatch again ~30 min); then ZOOM_DETAIL.md §8 3b
+  - [x] exploratory 3a arms implemented (ZOOM_DETAIL.md §5b, rules stated before the run): `gs_colmap_nozoom`
+        (own SfM `nozoom`), `gs_da3_po` / `gs_da3_nozoom_po` (one Adam per photo, camera lr 1e-3 -> 1e-5;
+        `gs.train(pose_per_camera, pose_lr_final)`); `gs-report` computes the verdicts (E1-E3)
+  - [ ] run 12 again (re-import, NB_VERSION 2026-12-04b, `RESUME_FROM` = first output, ~1.5 h); results into §8
+  - [ ] figures (panels, fly-through) for the #5 report / slides
 - [ ] "enhancement experiment" template (config + eval command)
 - [ ] VGGT / Pi3 / DA2 comparisons (not started)
 

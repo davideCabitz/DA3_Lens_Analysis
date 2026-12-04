@@ -1,6 +1,13 @@
 # Zoom-detail demos 3a / 3b: do the zoomed photos add detail outside DA3?
 
-Status 2026-12-03: implemented, not run yet. Notebooks `12_zoom_gs` (3a) and `13_zoom_mvs` (3b) run in parallel.
+Status 2026-12-04:
+- **3a run: no clear gain** from the zoomed photos (mixed signs, §5 rule). The DA3 start loses 2.45 dB to the
+  COLMAP start because DA3's cameras are about 1° (12–18 px) off, and the zoomed photos make them worse. See §8.
+  Exploratory arms added (§5b), not run yet.
+- **3b:** the first run's MVS arms failed when writing `fused.ply` (a pycolmap 4.x API change, fixed). The DA3 arms
+  ran: preliminary, no gain (2 / 8 pairs). Rerun pending.
+
+Notebooks `12_zoom_gs` (3a) and `13_zoom_mvs` (3b) run in parallel.
 **These are demos, not enhancements of DA3:** every method used here is published (§6). Nothing here is claimed as new.
 
 ## 1. Why, after #5
@@ -107,6 +114,45 @@ There are 2 test views, so the decision is descriptive: no statistics, and every
   detail in the photos, where pixel-level methods can use it, and not in DA3's tokens. Even this expected result is a
   demo finding (§6).
 
+## 5b. Exploratory 3a arms (added 2026-12-04 after the first run; rules stated before they ran)
+
+The first run (§8) showed that the registered comparison is confounded by DA3's camera error: about 1°, and worse with
+the zoomed photos. Three arms were added after seeing those results, so they are **exploratory** and labelled so
+everywhere (`EXPLORATORY_ARMS` in `scripts/zoom_detail.py`).
+
+| arm | start | trained on | what changes |
+|---|---|---|---|
+| `gs_colmap_nozoom` | COLMAP SfM on `nozoom` (its own SfM: no point triangulated from a 2x photo) | `nozoom` (38) | the photos only |
+| `gs_da3_po` | as `gs_da3` (the same DA3 pass) | `train` (42) | strong camera correction |
+| `gs_da3_nozoom_po` | as `gs_da3_nozoom` | `nozoom` (38) | strong camera correction |
+
+**Strong camera correction:**
+- one Adam per photo, stepped only when that photo is drawn, so cameras do not drift on shared momentum;
+- lr 1e-3 decaying exponentially to 1e-5 (the standard recipe: one shared Adam, 2e-5 → 2e-6);
+- the same SE(3) delta in the camera frame; the EXIF intrinsics stay fixed;
+- the published idea is InstantSplat's joint camera optimisation from a feed-forward start (§6).
+
+Everything else is the same as the registered arms: seed, 15k steps, densification, evaluation.
+**No tuning:** if lr 1e-3 turns out unstable, the arm is reported as it came out. Any re-tuned setting would be a new,
+separately labelled arm.
+
+**Rules (2 test views, descriptive):**
+- **E1, zoom with good cameras:** `gs_colmap` vs `gs_colmap_nozoom`, with the §5 rule (better on both held-out 2x
+  photos in all of PSNR, SSIM, LPIPS = "gain"; worse everywhere = "loss"; else "no clear gain").
+- **E2, DA3 start after the correction:** `gs_da3_po` counts as "as good as the COLMAP start" if its mean 2x PSNR is
+  within 0.5 dB of `gs_colmap`'s. For reference, the standard recipe was 2.45 dB behind. The camera check (median
+  rotation error of the trained cameras against COLMAP) is reported next to it: standard recipe 0.90°, COLMAP 0.12°.
+- **E3, zoom with a corrected DA3 start:** `gs_da3_po` vs `gs_da3_nozoom_po`, with the §5 rule.
+- Descriptive only: `gs_da3_po` vs `gs_da3`.
+
+**Reading:**
+- E1 gain and E3 gain: 3DGS turns the 2x photos into detail, also from a DA3 start once its cameras are corrected.
+- E1 gain, E3 not: the detail is usable with good cameras; DA3's start stays the bottleneck.
+- E1 not a gain: even with COLMAP cameras, 3DGS does not turn the 4 training 2x photos into measurable detail on these
+  2 views. 3a's answer is then "no" on this photo set, whatever the start.
+
+`gs-report` computes the verdicts (section "Decisions" of `summary.md`, `decisions` in `summary.json`).
+
 ## 6. What can and cannot be claimed
 
 Published, not ours:
@@ -148,6 +194,131 @@ Then Save Version → Save & Run All.
 - **Send back:** `zoom_gs_results.zip` and `zoom_mvs_results.zip`. They hold the summaries, panels, per-view scores
   and logs, but no point clouds or Gaussians; those stay downloadable in each notebook's output.
 
+**Second sessions (2026-12-04):**
+- **12 (exploratory arms, §5b):**
+  - re-import the notebook (NB_VERSION 2026-12-04b);
+  - attach the first run's output and set `RESUME_FROM` to it;
+  - Run All. Only the new jobs run: SfM `nozoom` on the CPU, 3 trainings, their test views, then the report and video
+    with all 7 arms. About 1.5 h.
+- **13 (MVS fix):**
+  - the cells did not change, so no re-import is needed;
+  - attach the first run's output and set `RESUME_FROM`, so that SfM and DA3 are skipped;
+  - PatchMatch and fusion run again, about 30 min on 2 GPUs, then the warp test with all 4 arms.
+
 ## 8. Results
 
-Pending.
+### 3a: Gaussian Splatting (run 2026-12-04, notebook 12, commit 6bebebe, 12 / 12 tests passed; 2x T4) [official]
+
+Records: [reports/figures/zoom_detail/3a_gs/](../reports/figures/zoom_detail/3a_gs/)
+- `summary.md`, `summary.json`;
+- `<arm>_eval.json` and `<arm>_train.json` per arm;
+- the two DA3 passes' cameras;
+- panels as JPEG.
+
+Run facts:
+- COLMAP registered 42 / 42 (`train`) and 46 / 46 (`all`) photos, with the focal lengths exactly the EXIF ones.
+- Each arm trained 15k steps in about 31 min on one T4.
+
+**Held-out 2x photos** (primary; higher PSNR / SSIM and lower LPIPS are better):
+
+| arm | IMG_4877 PSNR / SSIM / LPIPS | IMG_4883 PSNR / SSIM / LPIPS | mean PSNR / SSIM / LPIPS | training-view PSNR |
+|---|---|---|---|---|
+| `gs_da3` (DA3 start, with 2x) | 14.11 / 0.390 / 0.552 | 16.07 / 0.532 / 0.476 | 15.09 / 0.461 / 0.514 | 23.4 |
+| `gs_da3_nozoom` (DA3 start, no 2x) | 13.98 / 0.427 / 0.674 | 15.33 / 0.522 / 0.460 | 14.65 / 0.475 / 0.567 | 23.3 |
+| `gs_colmap` (COLMAP start, with 2x) | 17.25 / 0.503 / 0.430 | 17.83 / 0.567 / 0.345 | 17.54 / 0.535 / 0.388 | 25.4 |
+| `da3_points` (DA3's points, untrained) | 11.16 / 0.392 / 0.938 | 8.29 / 0.348 / 0.970 | 9.73 / 0.370 / 0.954 | n.a. |
+
+The held-out 0.5x photos give the same ranking. Mean PSNR / LPIPS:
+- `gs_colmap`: 14.13 / 0.564;
+- `gs_da3`: 13.03 / 0.605;
+- `gs_da3_nozoom`: 12.82 / 0.665;
+- `da3_points`: 11.97 / 0.898.
+
+**Decision (§5 rule): no clear gain.** The signs are mixed.
+- On IMG_4877, `gs_da3` wins PSNR (+0.13) and LPIPS (−0.122) but loses SSIM (−0.038).
+- On IMG_4883, it wins PSNR (+0.74) and SSIM (+0.009) but loses LPIPS (+0.016).
+- The mean LPIPS is better with the 2x photos (−0.053). That is descriptive only.
+
+**What dominates the result: DA3's start, not the zoomed photos.**
+- The DA3-started splats are 2.45 dB worse than the COLMAP start on the 2x photos, with LPIPS +0.126.
+- They are visibly full of needle-shaped floaters across the whole image (`panel_IMG_4877.jpg`, `panel_IMG_4883.jpg`).
+- The COLMAP start renders the fountain much more cleanly, including the statues and the background buildings.
+
+**Diagnosis (post hoc, from the run's camera files).** We compared every arm's training cameras with COLMAP on all
+46 photos (EXIF intrinsics fixed), after a Sim(3) on the camera centres. The check was computed from the downloaded
+result files; from the next run on, `gs-report` prints the same check itself.
+
+| cameras | rotation error deg: median / max | in px at the EXIF focal: median / max | centre error: median / max |
+|---|---|---|---|
+| DA3-Large on `train` (start of `gs_da3`) | 0.96 / 7.08 | 18 / 238 | 1.8% / 11.8% |
+| … after 15k steps of pose refinement | 0.90 / 6.83 | 17 / 235 | 1.6% / 11.7% |
+| DA3-Large on `nozoom` (start of `gs_da3_nozoom`) | 0.64 / 2.51 | 12 / 40 | 1.2% / 6.0% |
+| … after 15k steps | 0.57 / 2.28 | 11 / 39 | 0.9% / 5.9% |
+| COLMAP on `train` (start of `gs_colmap`) | 0.11 / 0.15 | 2 / 6 | 0.1% / 0.2% |
+
+Centre errors are relative to the median camera distance from the centroid.
+
+1. **DA3's cameras are about 10× too coarse for photometric fitting.**
+   - Typical rotation error is about 1°, i.e. 12–18 px, against COLMAP's 2 px.
+   - DA3's focal lengths are 0.92–1.08× the EXIF ones. The training uses EXIF intrinsics with DA3's poses, which adds
+     up to about 50 px at the image edge.
+   - 3DGS needs about 1 px of consistency between the photos. It fits the disagreement with view-specific floaters.
+2. **The training's pose refinement barely corrects this** (0.96° → 0.90°).
+   - It uses gsplat's per-camera SE(3) delta at lr 2e-5 (§3), which is tuned for COLMAP-level noise.
+   - Starts from feed-forward models need a much stronger joint pose optimisation (InstantSplat, §6).
+3. **The zoomed photos make DA3's cameras worse.**
+   - Adding the 4 2x photos raises the median rotation error from 0.64° to 0.96° and the maximum from 2.5° to 7.1°.
+   - The worst cameras are the same-spot 0.5x / 2x pair IMG_4885 / IMG_4886. IMG_4886 is in both subsets and goes
+     from 2.5° to 7.1°.
+   - This is #4's mixed-lens problem again (LENS.md), here with DA3-Large in `orient` mode.
+   - So `gs_da3` vs `gs_da3_nozoom` compares "zoom detail + worse cameras" with "no zoom detail + better cameras".
+     The registered comparison is **confounded**: "no clear gain" says the zoom detail is not usable *with DA3's
+     cameras as they are*. It does not say whether the detail itself is usable.
+4. **`da3_points` is not an informative reference.**
+   - It renders DA3's raw points as opaque Gaussians, with no training.
+   - Its test-camera refinement drifted by 7–20°.
+   - Only "training is needed" can be read from it.
+
+Two minor facts about the evaluation:
+- Test-camera refinement: `l1_start` in `eval.json` is the L1 at the start of the full-resolution stage, i.e. after
+  the half-resolution stage, so `l1_start ≈ l1_end` is expected.
+- `gs_da3_nozoom` / IMG_4878 (0.5x): the refinement moved 17°. That view's 0.5x numbers are unreliable. The 2x
+  views moved ≤ 1.7° in every trained arm.
+
+Can be said:
+- With DA3-Large's cameras and points as the start and gsplat's standard recipe, the zoomed photos do not give a clear
+  gain on the held-out 2x photos.
+- On this photo set, the COLMAP start is clearly better than DA3's start for 3DGS: 2.45 dB, because of DA3's camera
+  error.
+- Adding zoomed photos degrades DA3-Large's own cameras.
+
+Cannot be said:
+- that the zoomed photos carry no usable detail. With COLMAP cameras, the zoom was never removed (there is no
+  `gs_colmap_nozoom`).
+- anything beyond one scene and 2 test views.
+
+**Follow-up:** the exploratory arms of §5b (`gs_colmap_nozoom`, `gs_da3_po`, `gs_da3_nozoom_po`). They are in notebook
+12 (`EXPLORATORY = True`, NB_VERSION 2026-12-04b); results pending. The focal lengths stay EXIF: the problem is DA3's
+poses, and the EXIF focal lengths are right (#4).
+
+### 3b: multi-view stereo
+
+**First run 2026-12-04 (notebook 13): the MVS arms failed at the last step.**
+- SfM worked: 42 / 42, 38 / 38 and 46 / 46 photos registered, pycolmap 4.2.1 with CUDA.
+- PatchMatch stereo and fusion ran: 719k fused points (`train`) and 681k (`nozoom`).
+- Writing the result failed. pycolmap 4.x's `stereo_fusion` writes a binary model into an existing *directory* by
+  default (`output_type="bin"`); only `output_type="ply"` writes `fused.ply`.
+- Fixed in `colmap_io.dense`: it passes `output_type="ply"`, and falls back to exporting the returned reconstruction.
+- PatchMatch must run again, because its workspaces were in `/tmp`.
+
+**Preliminary, DA3 arms only:**
+
+| arm | points | in the detail region | coverage of the 2x views | warp error (1 − SSIM), own / common pixels |
+|---|---|---|---|---|
+| `da3` | 3.0M | 1.82M | 0.521 | 0.645 / 0.616 |
+| `da3_nozoom` | 3.0M | 1.68M | 0.504 | 0.636 / 0.623 |
+
+- `da3` is better in only 2 / 8 pairs (median difference +0.011, i.e. worse). Under the §5 rule that is no gain,
+  as #5 predicts.
+- These numbers are not final. "Common pixels" here are those of the two DA3 arms only; the full run, with the MVS
+  arms, scores on the pixels all four arms cover.

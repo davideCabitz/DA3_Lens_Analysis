@@ -358,6 +358,17 @@ the same time.
      `gaussians.ply` (any 3DGS viewer).
 
    There are no `da3-result/1` records: these are demos, not Sec. 6 runs.
+5. **Second sessions (2026-12-04).**
+   - **12, exploratory arms** (ZOOM_DETAIL.md §5b: `gs_colmap_nozoom`, `gs_da3_po`, `gs_da3_nozoom_po`):
+     - re-import 12 (NB_VERSION `2026-12-04b`);
+     - attach the first run's output and set `RESUME_FROM` to it;
+     - Run All. Only the SfM `nozoom` (CPU) and the 3 new trainings run, then the report and video with all 7 arms.
+       About 1.5 h.
+     - `EXPLORATORY = False` gives the registered 4 arms only.
+   - **13, MVS fix** (pycolmap 4.x `stereo_fusion` output type):
+     - no re-import needed;
+     - attach the first run's output and set `RESUME_FROM`;
+     - Run All. PatchMatch and fusion run again (about 30 min on 2 GPUs), then the warp test with all 4 arms.
 
 ## 4. Save the results (needed for 09)
 

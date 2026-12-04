@@ -220,3 +220,9 @@ def test_gsplat_training_and_test_camera_refinement_run():
                              torch.as_tensor(imgs[0], device=dev).float() / 255, res["scene_scale"], steps=(20, 20),
                              sh_degree=1)
     assert np.isfinite(w).all() and info["l1_end"] <= info["l1_start"] + 1e-6
+    # strong camera correction of the exploratory arms (ZOOM_DETAIL.md §5b): one Adam per photo, lr 1e-3 -> 1e-5
+    res2 = gs.train(imgs, np.stack([K] * 3), w2c, xyz + rng.normal(0, 0.02, xyz.shape), rgb, dev, steps=300,
+                    sh_degree=1, pose_lr=1e-3, pose_lr_final=1e-5, pose_per_camera=True, log=lambda m: None)
+    moved = np.abs(res2["w2c"] - w2c).max()
+    assert np.isfinite(res2["w2c"]).all() and res2["w2c"].shape == (3, 4, 4) and 0 < moved < 1
+    assert len(res2["history"]["psnr"]) == 1 and res2["steps_done"] == 300

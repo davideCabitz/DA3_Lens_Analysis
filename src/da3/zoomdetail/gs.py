@@ -93,9 +93,13 @@ def render(params, viewmat, K, hw, sh_degree: int, mode: str = "antialiased"):
 def train(images, Ks, w2cs, xyz, rgb, device, steps: int = 15000, sh_degree: int = 3, ssim_lambda: float = 0.2,
           pose_opt: bool = True, pose_lr: float = 2e-5, init_opacity: float = 0.1, max_init: int = 600_000,
           refine_stop: int | None = None, mode: str = "antialiased", max_minutes: float = 0.0, seed: int = 0,
-          log=print) -> dict:
+          pose_lr_final: float | None = None, pose_per_camera: bool = False, log=print) -> dict:
     """Train Gaussians on uint8 RGB images with intrinsics Ks (N, 3, 3) and start cameras w2cs (N, 4, 4).
-    steps = 0: no training (the start Gaussians as they are). Returns params (numpy), refined w2c, history."""
+    steps = 0: no training (the start Gaussians as they are). Returns params (numpy), refined w2c, history.
+    Camera refinement: one SE(3) delta per photo, lr `pose_lr` decaying exponentially to `pose_lr_final` (default
+    pose_lr / 10). Default: one Adam over all deltas (gsplat's recipe; unsampled cameras keep moving on momentum).
+    `pose_per_camera`: one Adam per photo, stepped only when that photo is drawn (coarse starts with a high lr,
+    ZOOM_DETAIL.md §5b)."""
     from gsplat.strategy import DefaultStrategy
 
     torch.manual_seed(seed)
@@ -107,6 +111,7 @@ def train(images, Ks, w2cs, xyz, rgb, device, steps: int = 15000, sh_degree: int
     KK = torch.as_tensor(np.asarray(Ks), dtype=torch.float32, device=device)
     hist = {"step": [], "loss": [], "psnr": [], "gaussians": [], "elapsed_s": []}
     delta = torch.zeros((n_img, 6), device=device)
+    deltas = None                       # per-photo deltas (pose_per_camera)
     t0 = time.time()
     if steps > 0:
         imgs = [torch.as_tensor(np.ascontiguousarray(im), device=device) for im in images]
@@ -115,10 +120,16 @@ def train(images, Ks, w2cs, xyz, rgb, device, steps: int = 15000, sh_degree: int
         optimizers = {k: torch.optim.Adam([{"params": params[k], "lr": lr, "name": k}], eps=1e-15)
                       for k, lr in lrs.items()}
         schedulers = [torch.optim.lr_scheduler.ExponentialLR(optimizers["means"], gamma=0.01 ** (1.0 / steps))]
-        delta = torch.nn.Parameter(delta)
-        pose_optim = torch.optim.Adam([delta], lr=pose_lr) if pose_opt else None
+        ratio = 0.1 if pose_lr_final is None else float(pose_lr_final) / float(pose_lr)
+        cam_optims, pose_optim = None, None
+        if pose_opt and pose_per_camera:
+            deltas = [torch.nn.Parameter(torch.zeros(6, device=device)) for _ in range(n_img)]
+            cam_optims = [torch.optim.Adam([d], lr=pose_lr) for d in deltas]
+        else:
+            delta = torch.nn.Parameter(delta)
+            pose_optim = torch.optim.Adam([delta], lr=pose_lr) if pose_opt else None
         if pose_optim is not None:
-            schedulers.append(torch.optim.lr_scheduler.ExponentialLR(pose_optim, gamma=0.1 ** (1.0 / steps)))
+            schedulers.append(torch.optim.lr_scheduler.ExponentialLR(pose_optim, gamma=ratio ** (1.0 / steps)))
         strategy = DefaultStrategy(refine_start_iter=500, refine_stop_iter=int(refine_stop or min(15000, steps // 2)),
                                    reset_every=3000, refine_every=100, verbose=False)
         strategy.check_sanity(params, optimizers)
@@ -128,7 +139,10 @@ def train(images, Ks, w2cs, xyz, rgb, device, steps: int = 15000, sh_degree: int
             i = int(rng.integers(n_img))
             gt = imgs[i].float() / 255.0
             H, W = gt.shape[:2]
-            vm = apply_delta(W2C[i], delta[i], ss) if pose_optim is not None else W2C[i]
+            if cam_optims is not None:
+                vm = apply_delta(W2C[i], deltas[i], ss)
+            else:
+                vm = apply_delta(W2C[i], delta[i], ss) if pose_optim is not None else W2C[i]
             pred, _, info = render(params, vm, KK[i], (H, W), min(step // 1000, sh_degree), mode)
             l1 = (pred - gt).abs().mean()
             loss = (1 - ssim_lambda) * l1 + ssim_lambda * (1 - ssim(pred.permute(2, 0, 1)[None], gt.permute(2, 0, 1)[None]))
@@ -140,6 +154,10 @@ def train(images, Ks, w2cs, xyz, rgb, device, steps: int = 15000, sh_degree: int
             if pose_optim is not None:
                 pose_optim.step()
                 pose_optim.zero_grad(set_to_none=True)
+            if cam_optims is not None:
+                cam_optims[i].param_groups[0]["lr"] = pose_lr * ratio ** (step / steps)
+                cam_optims[i].step()
+                cam_optims[i].zero_grad(set_to_none=True)
             for sch in schedulers:
                 sch.step()
             strategy.step_post_backward(params=params, optimizers=optimizers, state=state, step=step, info=info,
@@ -165,8 +183,11 @@ def train(images, Ks, w2cs, xyz, rgb, device, steps: int = 15000, sh_degree: int
                 log(f"[gs] stopped at step {step + 1}: time budget of {max_minutes} min reached")
                 break
     with torch.no_grad():
-        refined = np.stack([apply_delta(W2C[i], delta[i].detach(), ss).cpu().numpy() for i in range(n_img)]) \
-            if steps > 0 and pose_opt else to44(w2cs)
+        if steps > 0 and pose_opt:
+            dd = torch.stack([d.detach() for d in deltas]) if deltas is not None else delta.detach()
+            refined = np.stack([apply_delta(W2C[i], dd[i], ss).cpu().numpy() for i in range(n_img)])
+        else:
+            refined = to44(w2cs)
     return {"params": to_numpy(params), "w2c": refined.astype(np.float64), "scene_scale": ss, "history": hist,
             "steps_done": hist["step"][-1] if hist["step"] else 0, "train_s": round(time.time() - t0, 1)}
 

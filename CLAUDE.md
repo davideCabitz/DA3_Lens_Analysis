@@ -110,8 +110,10 @@ photos vs DA3's cloud, GT-free warp test (13_zoom_mvs); same Fountain_Zoom hold-
 runs: [docs/ZOOM_DETAIL.md](docs/ZOOM_DETAIL.md) §5. 3a run 2026-12-04: no clear gain (mixed signs); DA3 start −2.45 dB
 vs COLMAP start (floaters: DA3-Large cameras ~1° / 12-18 px off, the zoomed photos make them worse -> comparison
 confounded); records `reports/figures/zoom_detail/3a_gs/`, ZOOM_DETAIL.md §8. Exploratory 3a arms (§5b, rules stated
-before running): `gs_colmap_nozoom`, `gs_da3_po` / `gs_da3_nozoom_po` (strong per-photo camera correction); notebook 12
-NB_VERSION 2026-12-04b, resume from the first output. 3b first run: MVS fusion output failed (pycolmap 4.x
+before running): §5b `gs_colmap_nozoom`, `gs_da3_po` / `gs_da3_nozoom_po` (strong per-photo camera correction); §5c
+`gs_colmap_1x` / `gs_colmap_1x2x` / `gs_colmap_1xv2x` (no 0.5x photos; real 2x vs virtual 2x rendered from the same-spot
+0.5x originals); notebook 12 NB_VERSION 2026-12-04c, resume from the latest output. Photo check: no Fountain_Zoom photo
+removed (none defective; all results use the 46). 3b first run: MVS fusion output failed (pycolmap 4.x
 `output_type`, fixed); DA3 arms preliminary no gain (2 / 8); rerun pending.
 
 ## Repository layout

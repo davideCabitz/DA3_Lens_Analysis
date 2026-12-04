@@ -2691,16 +2691,25 @@ Plan, metrics, what can be claimed: `docs/ZOOM_DETAIL.md`. Runs in parallel with
 | `gs_colmap_nozoom` *(exploratory)* | COLMAP SfM on the 38 non-zoomed photos | 38 photos (no 2×) |
 | `gs_da3_po` *(exploratory)* | as `gs_da3`, strong camera correction | 42 photos |
 | `gs_da3_nozoom_po` *(exploratory)* | as `gs_da3_nozoom`, strong camera correction | 38 photos (no 2×) |
+| `gs_colmap_1x` *(exploratory)* | COLMAP SfM on the 34 1× photos | 34 photos (no 2×, no 0.5×) |
+| `gs_colmap_1x2x` *(exploratory)* | COLMAP SfM on the 1× + 2× photos | 38 photos (34 × 1×, 4 × 2×) |
+| `gs_colmap_1xv2x` *(exploratory)* | COLMAP SfM on the 1× + virtual 2× views | 38 photos (34 × 1×, 4 × virtual 2×) |
 
 Same recipe for every trained arm (15k steps, gsplat's densification, anti-aliased rasterisation, per-photo camera
 refinement).
 
-**Exploratory arms** (added 2026-12-04 after the first run; rules stated before they ran: `docs/ZOOM_DETAIL.md` §5b).
+**Exploratory arms** (added 2026-12-04 after the first run; rules stated before they ran: `docs/ZOOM_DETAIL.md`
+§5b / §5c).
 - The first run found DA3's cameras about 1° off (floaters).
 - `gs_colmap_nozoom` asks whether 3DGS uses the 2× photos when the cameras are good.
 - The `_po` arms correct DA3's cameras much harder: one Adam per photo, lr 1e-3 → 1e-5 instead of 2e-5 → 2e-6.
+- The `1x` arms leave the 0.5× (ultrawide) photos out.
+- A *virtual 2×* view is the same-spot 0.5× photo warped (full resolution) to the real 2× photo's framing and focal
+  length. Same count and framing as the real 2× photos, but only the detail a wide photo has.
 
-**Resume from the first run:** attach its output and set `RESUME_FROM`. Only the new arms run, ~1.5 h. **Test:** the held-out 2× photos IMG_4877 / IMG_4883 (+ the 0.5× IMG_4878 / IMG_4884): COLMAP on all 46
+**Resume from the first run:** attach its output and set `RESUME_FROM`. Only the new arms run, ~2 h.
+
+**Test:** the held-out 2× photos IMG_4877 / IMG_4883 (+ the 0.5× IMG_4878 / IMG_4884): COLMAP on all 46
 photos gives their cameras, aligned into each arm (Sim(3) on the shared training cameras), then refined with the
 Gaussians frozen; PSNR / SSIM / LPIPS. 2 test views: descriptive, no statistics.
 
@@ -2709,7 +2718,7 @@ Gaussians frozen; PSNR / SSIM / LPIPS. 2 test views: descriptive, no statistics.
 | install, gsplat CUDA compile (once), tests | ~15-20 min |
 | photos; COLMAP SfM `all` + `train` (CPU, background) ‖ DA3 passes (GPU) | ~20 min |
 | 3 trainings, 2 at a time (+ `da3_points`), test views | ~1.5-2.5 h |
-| exploratory: SfM `nozoom` (CPU) + 3 trainings, test views | ~1-1.5 h |
+| exploratory: virtual 2× views, SfM `nozoom` / `1x` / `1x2x` / `1xv2x` (CPU) ‖ 6 trainings, test views | ~2 h |
 | report, panels, fly-through video | ~5 min |
 
 Settings: **GPU T4 ×2** (one works, slower), **Internet on**, the Fountain_Zoom photos attached as input."""),
@@ -2718,12 +2727,13 @@ Settings: **GPU T4 ×2** (one works, slower), **Internet on**, the Fountain_Zoom
     code(_zd_config("12_zoom_gs", "/kaggle/working/zoom_gs", r'''
 STEPS = 15000          # 3DGS iterations of every trained arm
 ARMS = ["gs_da3", "gs_da3_nozoom", "gs_colmap", "da3_points"]
-EXPLORATORY = True     # + the arms added after the first run (ZOOM_DETAIL.md §5b); a resumed session runs only these
+EXPLORATORY = True     # + the arms added after the first run (ZOOM_DETAIL.md §5b / §5c); a resumed session runs these
 if EXPLORATORY:
-    ARMS += ["gs_da3_po", "gs_da3_nozoom_po", "gs_colmap_nozoom"]
+    ARMS += ["gs_da3_po", "gs_da3_nozoom_po", "gs_colmap_nozoom", "gs_colmap_1x", "gs_colmap_1x2x", "gs_colmap_1xv2x"]
 PO_ARGS = ["--pose-lr", 1e-3, "--pose-lr-final", 1e-5, "--pose-per-camera"]   # strong camera correction (_po arms)
-VIDEO = True           # fly-through along the 1x photos into a held-out 2x view, every arm side by side
-''', "2026-12-04b")),
+VIDEO = True           # fly-through along the 1x photos into a held-out 2x view, the VIDEO_ARMS side by side
+VIDEO_ARMS = ["gs_da3", "gs_da3_nozoom", "gs_colmap", "gs_da3_po", "gs_colmap_1x2x", "gs_colmap_1xv2x"]
+''', "2026-12-04c")),
     md("""### Install: gsplat (CUDA kernels compiled once, here), LPIPS, pycolmap (CPU); unit tests
 gsplat compiles its CUDA kernels on first use (~10 min, only for this GPU's architecture); the training processes
 reuse the compiled kernels. The tests include a short gsplat training on the GPU."""),
@@ -2764,10 +2774,18 @@ start cameras. `--max-minutes` stops a training early only if the session's budg
     "gs_da3_nozoom_po": (["--subset", "nozoom", "--init", f"da3:{D('da3_nozoom')}", "--steps", STEPS, *PO_ARGS],
                          ["da3_nozoom"]),
     "gs_colmap_nozoom": (["--subset", "nozoom", "--init", f"colmap:{D('sfm_nozoom')}", "--steps", STEPS], ["sfm_nozoom"]),
+    # exploratory (§5c): no 0.5x photo at all; real vs virtual 2x photos (each arm on its own SfM)
+    "gs_colmap_1x": (["--subset", "1x", "--init", f"colmap:{D('sfm_1x')}", "--steps", STEPS], ["sfm_1x"]),
+    "gs_colmap_1x2x": (["--subset", "1x2x", "--init", f"colmap:{D('sfm_1x2x')}", "--steps", STEPS], ["sfm_1x2x"]),
+    "gs_colmap_1xv2x": (["--subset", "1xv2x", "--init", f"colmap:{D('sfm_1xv2x')}", "--steps", STEPS],
+                        ["sfm_1xv2x", "virtual"]),
 }
-SFM = ["train", "all"] + (["nozoom"] if "gs_colmap_nozoom" in ARMS else [])
+SFM = ["train", "all"] + [s for s in ("nozoom", "1x", "1x2x", "1xv2x") if f"gs_colmap_{s}" in ARMS]
 jobs = [Job(f"sfm_{s}", [PY, Z, "sfm", "--work", WORK, "--subset", s, "--out", D(f"sfm_{s}")],
-            D(f"sfm_{s}", "model.json"), gpu=False) for s in SFM]
+            D(f"sfm_{s}", "model.json"), gpu=False, after=["virtual"] if s == "1xv2x" else []) for s in SFM]
+if "gs_colmap_1xv2x" in ARMS:   # virtual 2x views into the (per-session) photo folder: re-made every session, seconds
+    jobs.append(Job("virtual", [PY, Z, "virtual", "--work", WORK, "--sfm", D("sfm_train"), "--record", D("virtual.json")],
+                    f"{WORK}/virtual.json", gpu=False, after=["sfm_train"]))
 jobs += [Job(f"da3_{s}", [PY, Z, "da3", "--work", WORK, "--subset", s, "--out", D(f"da3_{s}"), "--weights",
                           f"official:{MODEL}", "--mode", DA3_MODE], D(f"da3_{s}", "cameras.json")) for s in ("train", "nozoom")]
 for arm in ARMS:
@@ -2786,6 +2804,10 @@ for s in SFM:
     if is_done(D(f"sfm_{s}", "model.json")):
         m = json.load(open(D(f"sfm_{s}", "model.json")))
         print(f"COLMAP {s}: {m['registered']} / {m['total']} photos registered, unregistered {m['unregistered']}")
+if is_done(D("virtual.json")):
+    for p in json.load(open(D("virtual.json")))["pairs"]:
+        print(f"virtual 2x of {p['zoomed']} from {p['wide']}: centres {p['baseline_rel']:.1%} of the depth apart, "
+              f"re-aimed {p['aim_change_deg']:.1f} deg, {p['coverage']:.1%} inside, upsampled {p['upsampling']:.2f}x")
 for s in ("train", "nozoom"):
     if is_done(D(f"da3_{s}", "cameras.json")):
         c = json.load(open(D(f"da3_{s}", "cameras.json")))
@@ -2799,8 +2821,9 @@ if ARM_ARGS and left_s() > 120:          # the report takes ~1 min; without time
     for p in sorted(glob.glob(D("report", "panel_*.png"))):
         print(os.path.basename(p))
         display(Image(p, width=1400))
-    if VIDEO and left_s() > 900:
-        sh([PY, Z, "gs-video", "--work", WORK, "--arm", *ARM_ARGS, "--out", D("report", "flythrough.mp4"),
+    VIDEO_ARGS = [f"{a}={D(a)}" for a in VIDEO_ARMS if a in ARMS and is_done(D(a, "eval", "eval.json"))]
+    if VIDEO and VIDEO_ARGS and left_s() > 900:
+        sh([PY, Z, "gs-video", "--work", WORK, "--arm", *VIDEO_ARGS, "--out", D("report", "flythrough.mp4"),
             "--width", 480], f"{LOGS}/video.log", show=3)
 else:
     print("no evaluated arm yet" if not ARM_ARGS else "no time left in this session: report next session")'''),

@@ -20,6 +20,7 @@ import numpy as np
 HOLDOUT = ("IMG_4877", "IMG_4883", "IMG_4878", "IMG_4884")
 TARGETS = ("IMG_4877", "IMG_4883")
 ZOOMED = 1.5                       # zoomed = focal length >= 1.5x the dominant lens (ZOOMNEST.md §3, step 1)
+WIDE = 1.0 / ZOOMED                # wide = focal length <= 1 / 1.5 of the dominant lens (the 0.5x photos)
 FULL_FRAME_DIAGONAL_MM = 43.2666   # 36 x 24 mm
 
 
@@ -39,12 +40,17 @@ def dominant_focal(f35, tol: float = 0.1) -> float:
 
 def photo_subsets(stems, zoom, holdout=HOLDOUT, targets=TARGETS) -> dict:
     """The arms' photo lists: `all` (evaluation cameras only), `train` (all but the hold-out), `nozoom` (`train`
-    without the zoomed photos), `targets` (the held-out test views present in the set)."""
+    without the zoomed photos), `targets` (the held-out test views present in the set). Exploratory (ZOOM_DETAIL.md
+    §5c): `1x` (`train` with the dominant lens only: no zoomed, no wide photo) and `1x2x` (`1x` + the zoomed ones);
+    `1xv2x` is added by `add_virtual_zooms`."""
     hold = set(holdout)
     stems = list(stems)
+    main = [s for s, z in zip(stems, zoom) if s not in hold and WIDE < z < ZOOMED]
     return {"all": stems,
             "train": [s for s in stems if s not in hold],
             "nozoom": [s for s, z in zip(stems, zoom) if s not in hold and z < ZOOMED],
+            "1x": main,
+            "1x2x": main + [s for s, z in zip(stems, zoom) if s not in hold and z >= ZOOMED],
             "holdout": [s for s in stems if s in hold],
             "targets": [t for t in targets if t in stems]}
 
@@ -101,7 +107,113 @@ def plan_lines(meta: dict) -> list[str]:
     return [f"{len(meta['photos'])} photos from {meta['source']} (working copies <= {meta['max_size']} px)",
             "lenses (zoom vs the dominant lens, EXIF): " + ", ".join(f"{k} x {v}" for k, v in sorted(lenses.items())),
             f"held out (never trained on): {', '.join(sub['holdout'])}; test views: {', '.join(sub['targets'])}",
-            f"train: {len(sub['train'])} photos ({n_zoomed} zoomed); nozoom: {len(sub['nozoom'])} photos"]
+            f"train: {len(sub['train'])} photos ({n_zoomed} zoomed); nozoom: {len(sub['nozoom'])} photos; "
+            f"1x: {len(sub.get('1x', []))}; 1x2x: {len(sub.get('1x2x', []))}"]
+
+
+# ----------------------------------------------------------------------------- virtual 2x views (§5c control)
+def look_at(centre, target, x_hint) -> np.ndarray:
+    """World-to-camera rotation (OpenCV: x right, y down, z forward) of a camera at `centre` looking at `target`,
+    with its x axis as close as possible to `x_hint` (keeps the roll of a reference camera)."""
+    z = np.asarray(target, np.float64) - np.asarray(centre, np.float64)
+    z /= np.linalg.norm(z)
+    x = np.asarray(x_hint, np.float64) - (np.asarray(x_hint, np.float64) @ z) * z
+    x /= np.linalg.norm(x)
+    return np.stack([x, np.cross(z, x), z])
+
+
+def virtual_view(src, K_src, R_src, K_v, R_v, hw_v) -> tuple[np.ndarray, float, float]:
+    """The image a camera with intrinsics K_v and world-to-camera rotation R_v would take from the centre of the source
+    camera (K_src, R_src): an exact homography (pure rotation + focal change), x_src ~ K_src R_src R_v^T K_v^-1 x_v.
+    Intrinsics in the pixel-edge convention of this package (pixel (u, v) has its centre at (u + 0.5, v + 0.5)).
+    The source is pre-shrunk (area filter) if the view would sample it below its resolution.
+    Returns (image uint8, fraction of the view inside the source, source pixels per view pixel)."""
+    K_src = np.asarray(K_src, np.float64).copy()
+    scale = float(np.sqrt(abs(np.linalg.det(K_src[:2, :2])) / abs(np.linalg.det(np.asarray(K_v, np.float64)[:2, :2]))))
+    if scale > 1.0:                       # the view is coarser than the source: area-filter the source first
+        h, w = src.shape[:2]
+        nw, nh = max(1, round(w / scale)), max(1, round(h / scale))
+        src = cv2.resize(src, (nw, nh), interpolation=cv2.INTER_AREA)
+        K_src[0] *= nw / w
+        K_src[1] *= nh / h
+    M = K_src @ np.asarray(R_src, np.float64) @ np.asarray(R_v, np.float64).T @ np.linalg.inv(np.asarray(K_v, np.float64))
+    S = np.array([[1.0, 0.0, 0.5], [0.0, 1.0, 0.5], [0.0, 0.0, 1.0]])
+    M_idx = np.linalg.inv(S) @ M @ S      # pixel indices (OpenCV) -> pixel indices
+    h_v, w_v = int(hw_v[0]), int(hw_v[1])
+    out = cv2.warpPerspective(src, M_idx, (w_v, h_v), flags=cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP,
+                              borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    inside = cv2.warpPerspective(np.ones(src.shape[:2], np.uint8), M_idx, (w_v, h_v),
+                                 flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_CONSTANT,
+                                 borderValue=0)
+    return out, float(inside.mean()), scale
+
+
+def add_virtual_zooms(work, sfm_dir, min_coverage: float = 0.98, log=print) -> dict:
+    """§5c control: for every zoomed training photo, a *virtual* zoomed view from its same-spot wide partner.
+    Partner: the wide training photo whose SfM centre is nearest. View: from the partner's centre, aimed at the point
+    the real zoomed photo looks at (its optical axis at the median depth of its sparse points), the real photo's roll
+    and its EXIF intrinsics; pixels warped from the partner's full-resolution original. Same framing and count as the
+    real zoomed photos, but only the detail a wide photo carries. Writes images/<stem>_v.png, adds the rows and the
+    subset `1xv2x` (= `1x` + the virtual views) to photos.json (re-run after every `prepare`)."""
+    from da3.io_utils import read_rgb
+
+    from .colmap_io import load_sfm
+
+    work = Path(work)
+    meta = json.loads((work / "photos.json").read_text())
+    meta["photos"] = [r for r in meta["photos"] if not r.get("virtual")]       # idempotent
+    by = {r["stem"]: r for r in meta["photos"]}
+    sub = meta["subsets"]
+    m = load_sfm(sfm_dir)
+    train = [s for s in sub["train"] if s in m["w2c"]]
+    zoomed = [s for s in train if by[s]["zoom"] >= ZOOMED]
+    wide = [s for s in train if by[s]["zoom"] <= WIDE]
+    if not zoomed or not wide:
+        raise SystemExit(f"[virtual] needs zoomed and wide training photos in {sfm_dir}: {len(zoomed)} / {len(wide)}")
+    C = {s: -m["w2c"][s][:3, :3].T @ m["w2c"][s][:3, 3] for s in train}
+    xyz = np.asarray(m["xyz"], np.float64)
+    pairs, rows, used = [], [], set()
+    for z in zoomed:
+        cands = [s for s in wide if s not in used]
+        if not cands:
+            raise SystemExit(f"[virtual] {z}: no wide training photo left to pair with")
+        w = min(cands, key=lambda s: np.linalg.norm(C[s] - C[z]))
+        used.add(w)
+        Rz, tz = m["w2c"][z][:3, :3], m["w2c"][z][:3, 3]
+        seen = np.array([z in tr for tr in m["tracks"]], bool)
+        depth = (xyz[seen] @ Rz.T + tz)[:, 2]
+        depth = depth[depth > 0]
+        if len(depth) < 20:
+            raise SystemExit(f"[virtual] {z}: only {len(depth)} sparse points to aim at")
+        D = float(np.median(depth))
+        target = C[z] + D * Rz[2]                                   # on the optical axis at the median depth
+        Rv = look_at(C[w], target, Rz[0])
+        rw = by[w]
+        H, W = rw["hw_full"]
+        K_full = np.array([[rw["f_full_px"], 0.0, W / 2.0], [0.0, rw["f_full_px"], H / 2.0], [0.0, 0.0, 1.0]])
+        src = read_rgb(Path(meta["source"]) / rw["source"])         # EXIF orientation applied, as in `prepare`
+        if src.shape[:2] != (H, W):
+            raise SystemExit(f"[virtual] {rw['source']}: {src.shape[:2]} != the prepared {H}x{W}")
+        Kz = np.asarray(by[z]["K"], np.float64)
+        img, cover, scale = virtual_view(src, K_full, m["w2c"][w][:3, :3], Kz, Rv, by[z]["hw"])
+        if cover < min_coverage:
+            raise SystemExit(f"[virtual] {z} from {w}: only {cover:.1%} of the view inside the wide photo")
+        stem = f"{z}_v"
+        cv2.imwrite(str(work / "images" / f"{stem}.png"), cv2.cvtColor(img, cv2.COLOR_RGB2BGR))
+        base = float(np.linalg.norm(C[w] - C[z]))
+        aim = float(np.degrees(np.arccos(np.clip((np.trace(Rv @ Rz.T) - 1) / 2, -1, 1))))
+        info = {"zoomed": z, "wide": w, "baseline_rel": base / D, "aim_change_deg": aim, "coverage": cover,
+                "upsampling": 1.0 / scale}
+        pairs.append(info)
+        rows.append({**{k: by[z][k] for k in ("hw", "K", "f35", "zoom")}, "stem": stem, "source": rw["source"],
+                     "hw_full": rw["hw_full"], "f_full_px": None, "lens": by[z]["lens"] + " virtual",
+                     "zoomed": True, "virtual": True, "virtual_of": z, "from": w})
+        log(f"[virtual] {stem}: from {w} (wide), centres {base / D:.1%} of the depth apart, re-aimed {aim:.1f} deg, "
+            f"{cover:.1%} inside, upsampled {1.0 / scale:.2f}x")
+    meta["photos"] += rows
+    sub["1xv2x"] = list(sub["1x"]) + [r["stem"] for r in rows]
+    (work / "photos.json").write_text(json.dumps(meta, indent=1))
+    return {"sfm": str(sfm_dir), "pairs": pairs, "subset_1xv2x": sub["1xv2x"]}
 
 
 class PhotoSet:

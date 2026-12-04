@@ -5,7 +5,8 @@
 Demos, not enhancements of DA3 (docs/ZOOM_DETAIL.md §6). Notebooks 12_zoom_gs (3a) and 13_zoom_mvs (3b).
 
   python scripts/zoom_detail.py prepare   --photos DIR --work W [--max-size 1600]
-  python scripts/zoom_detail.py sfm       --work W --subset all|train|nozoom --out DIR
+  python scripts/zoom_detail.py sfm       --work W --subset all|train|nozoom|1x|1x2x|1xv2x --out DIR
+  python scripts/zoom_detail.py virtual   --work W --sfm DIR [--record FILE]   (virtual 2x views, subset 1xv2x, §5c)
   python scripts/zoom_detail.py dense     --sfm DIR --out DIR [--workspace /tmp/...] [--poisson] (pycolmap-cuda12)
   python scripts/zoom_detail.py da3       --work W --subset train|nozoom --out DIR [--weights official:da3-large]
   python scripts/zoom_detail.py gs-train  --work W --subset train --init da3:DIR|colmap:DIR --out DIR [--steps N]
@@ -109,6 +110,14 @@ def cmd_prepare(a):
         tag = " [held out]" if r["stem"] in meta["subsets"]["holdout"] else ""
         print(f"  {r['stem']}: {r['lens']} (f35 {r['f35']:.1f} mm), {r['hw_full'][1]}x{r['hw_full'][0]} -> "
               f"{r['hw'][1]}x{r['hw'][0]}{tag}")
+
+
+def cmd_virtual(a):
+    from da3.zoomdetail.photos import add_virtual_zooms
+
+    res = add_virtual_zooms(a.work, a.sfm)
+    for f in [Path(a.work) / "virtual.json"] + ([Path(a.record)] if a.record else []):
+        _jdump(res, f)
 
 
 def cmd_sfm(a):
@@ -310,7 +319,8 @@ def _camera_check(ps, arms, evals, ref_sfm=""):
 
 # Arms added after the first run (2026-12-04), designed after seeing its results: reported as exploratory
 # (ZOOM_DETAIL.md §5b, rules stated before they ran).
-EXPLORATORY_ARMS = ("gs_colmap_nozoom", "gs_da3_po", "gs_da3_nozoom_po")
+EXPLORATORY_ARMS = ("gs_colmap_nozoom", "gs_da3_po", "gs_da3_nozoom_po",
+                    "gs_colmap_1x", "gs_colmap_1x2x", "gs_colmap_1xv2x")   # §5b, §5c
 
 
 def _rule_5(evals, x, y, targets) -> tuple[str, list[str]]:
@@ -380,7 +390,10 @@ def cmd_gs_report(a):
              ("gs_colmap", "gs_colmap_nozoom", "the zoomed photos (COLMAP start) [exploratory]"),
              ("gs_da3_po", "gs_da3", "strong vs standard camera correction (DA3 start) [exploratory]"),
              ("gs_da3_po", "gs_colmap", "DA3 start with strong camera correction vs COLMAP start [exploratory]"),
-             ("gs_da3_po", "gs_da3_nozoom_po", "the zoomed photos (DA3 start, strong camera correction) [exploratory]")]
+             ("gs_da3_po", "gs_da3_nozoom_po", "the zoomed photos (DA3 start, strong camera correction) [exploratory]"),
+             ("gs_colmap_1x2x", "gs_colmap_1x", "the zoomed photos without any 0.5x photo (COLMAP start) [exploratory]"),
+             ("gs_colmap_1x2x", "gs_colmap_1xv2x", "real vs virtual 2x photos (same framing and count) [exploratory]"),
+             ("gs_colmap_1xv2x", "gs_colmap_1x", "virtual 2x photos (framing and views, no new detail) [exploratory]")]
     md += ["", "Differences on the held-out 2x photos (mean of the views; descriptive, 2 views: no statistics):", ""]
     for x, y, what in pairs:
         if x in summ and y in summ:
@@ -391,7 +404,11 @@ def cmd_gs_report(a):
     for key, x, y, what in (("rule_5", "gs_da3", "gs_da3_nozoom", "§5, registered: zoomed photos, DA3 start"),
                             ("E1", "gs_colmap", "gs_colmap_nozoom", "§5b E1, exploratory: zoomed photos, COLMAP start"),
                             ("E3", "gs_da3_po", "gs_da3_nozoom_po",
-                             "§5b E3, exploratory: zoomed photos, DA3 start with strong camera correction")):
+                             "§5b E3, exploratory: zoomed photos, DA3 start with strong camera correction"),
+                            ("E4", "gs_colmap_1x2x", "gs_colmap_1x",
+                             "§5c E4, exploratory: zoomed photos without the 0.5x photos, COLMAP start"),
+                            ("E5", "gs_colmap_1x2x", "gs_colmap_1xv2x",
+                             "§5c E5, exploratory: real vs virtual 2x photos (optical detail)")):
         if x in evals and y in evals and targets:
             verdict, signs = _rule_5(evals, x, y, targets)
             decisions[key] = {"x": x, "y": y, "verdict": verdict, "views": signs}
@@ -434,7 +451,9 @@ def cmd_gs_report(a):
                                                               cv2.COLOR_BGR2RGB)) for n in evals]
         full = [_label(_fit_w(im, a.tile), n) for n, im in tiles]
         crop = [_label(_fit_w(_centre_crop(im), a.tile), n + " (centre crop)") for n, im in tiles]
-        _png(out / f"panel_{v}.png", _grid([full, crop]))
+        k = max(1, a.per_row)
+        _png(out / f"panel_{v}.png", _grid([full[i:i + k] for i in range(0, len(full), k)] +
+                                           [crop[i:i + k] for i in range(0, len(crop), k)]))
     print("\n".join(md))
 
 
@@ -668,10 +687,16 @@ def main():
 
     p = sub.add_parser("sfm")
     p.add_argument("--work", required=True)
-    p.add_argument("--subset", required=True, choices=["all", "train", "nozoom"])
+    p.add_argument("--subset", required=True, choices=["all", "train", "nozoom", "1x", "1x2x", "1xv2x"])
     p.add_argument("--out", required=True)
     p.add_argument("--free-intrinsics", action="store_true", help="let bundle adjustment refine the focal lengths")
     p.set_defaults(fn=cmd_sfm)
+
+    p = sub.add_parser("virtual")
+    p.add_argument("--work", required=True)
+    p.add_argument("--sfm", required=True, help="`sfm --subset train` output (poses + sparse points of the pairs)")
+    p.add_argument("--record", default="", help="also write the pair summary here (e.g. into the notebook output)")
+    p.set_defaults(fn=cmd_virtual)
 
     p = sub.add_parser("dense")
     p.add_argument("--sfm", required=True)
@@ -697,7 +722,7 @@ def main():
 
     p = sub.add_parser("gs-train")
     p.add_argument("--work", required=True)
-    p.add_argument("--subset", required=True, choices=["train", "nozoom"])
+    p.add_argument("--subset", required=True, choices=["train", "nozoom", "1x", "1x2x", "1xv2x"])
     p.add_argument("--init", required=True, help="da3:DIR (a `da3` output) or colmap:DIR (an `sfm` output)")
     p.add_argument("--out", required=True)
     p.add_argument("--steps", type=int, default=15000)
@@ -729,6 +754,7 @@ def main():
     p.add_argument("--out", required=True)
     p.add_argument("--tile", type=int, default=560)
     p.add_argument("--ref-sfm", default="", help="COLMAP model for the camera check (default: the arms' eval model)")
+    p.add_argument("--per-row", type=int, default=6, help="panel tiles per row (photo + arms)")
     p.set_defaults(fn=cmd_gs_report)
 
     p = sub.add_parser("gs-video")

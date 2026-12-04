@@ -41,6 +41,36 @@ def test_dominant_focal_and_subsets():
     assert set(sub["nozoom"]) < set(sub["train"])
     assert all(zoom[stems.index(s)] < photos.ZOOMED for s in sub["nozoom"])
     assert sub["targets"] == ["IMG_10"] and sub["holdout"] == ["IMG_10", "IMG_13"]
+    # exploratory subsets (§5c): the dominant lens only, and + the zoomed photos (no wide photo in either)
+    assert sub["1x"] == stems[:10] and sub["1x2x"] == stems[:10] + ["IMG_11", "IMG_12"]
+
+
+def test_look_at_and_virtual_view_geometry():
+    """The virtual view is the exact rotation + focal-change homography of the source, in the pixel-edge convention:
+    checked against a smooth analytic image."""
+    def field(x, y):                                     # value at continuous pixel-edge coordinates
+        return 128 + 60 * np.sin(x / 23.0) + 60 * np.cos(y / 31.0)
+
+    Hs, Ws = 400, 600
+    yy, xx = np.mgrid[0:Hs, 0:Ws] + 0.5                  # pixel centres
+    src = np.repeat(np.round(field(xx, yy)).astype(np.uint8)[..., None], 3, axis=2)
+    K_src = np.array([[300.0, 0, 300], [0, 300, 200], [0, 0, 1]])
+    R_src = photos.look_at([0, 0, 0], [0.1, -0.05, 1.0], [1, 0, 0])
+    R_v = photos.look_at([0, 0, 0], [0.2, 0.05, 1.0], [1, 0.05, 0])
+    assert np.allclose(R_v @ R_v.T, np.eye(3)) and np.linalg.det(R_v) == pytest.approx(1)
+    z = np.array([0.2, 0.05, 1.0]) / np.linalg.norm([0.2, 0.05, 1.0])
+    assert np.allclose(R_v[2], z)                        # looks at the target
+    K_v = np.array([[700.0, 0, 160], [0, 700, 120], [0, 0, 1]])
+    out, cover, scale = photos.virtual_view(src, K_src, R_src, K_v, R_v, (240, 320))
+    assert out.shape == (240, 320, 3) and cover == 1.0 and scale == pytest.approx(300 / 700)
+    v, u = np.mgrid[0:240, 0:320]
+    p = np.stack([u + 0.5, v + 0.5, np.ones_like(u, float)], -1) @ np.linalg.inv(K_v).T @ R_v @ R_src.T @ K_src.T
+    want = field(p[..., 0] / p[..., 2], p[..., 1] / p[..., 2])
+    err = np.abs(out[..., 0].astype(float) - want)[5:-5, 5:-5]
+    assert np.median(err) < 1.0 and err.max() < 4.0
+    # a view coarser than the source is area-filtered first (no aliasing) and still covers the right region
+    small, cover2, scale2 = photos.virtual_view(src, K_src, R_src, K_src * [[0.5], [0.5], [1]], R_src, (200, 300))
+    assert scale2 == pytest.approx(2.0) and cover2 == 1.0 and abs(float(small.mean()) - float(src.mean())) < 3
 
 
 def test_prepare_reads_exif_and_writes_working_copies(tmp_path):

@@ -158,7 +158,14 @@ Top 3 from the multi-agent study (docs/da3_enhancement_report.md §4–5). Run t
   - [x] exploratory 3a arms implemented (ZOOM_DETAIL.md §5b, rules stated before the run): `gs_colmap_nozoom`
         (own SfM `nozoom`), `gs_da3_po` / `gs_da3_nozoom_po` (one Adam per photo, camera lr 1e-3 -> 1e-5;
         `gs.train(pose_per_camera, pose_lr_final)`); `gs-report` computes the verdicts (E1-E3)
-  - [ ] run 12 again (re-import, NB_VERSION 2026-12-04b, `RESUME_FROM` = first output, ~1.5 h); results into §8
+  - [x] exploratory 3a arms §5c implemented (no 0.5× photos; rules E4 / E5 stated before the run): `gs_colmap_1x`,
+        `gs_colmap_1x2x`, `gs_colmap_1xv2x` (virtual 2× views rendered from the same-spot 0.5× originals,
+        `photos.add_virtual_zooms`, `zoom_detail.py virtual`)
+  - [x] photo check of Fountain_Zoom (ZOOM_DETAIL.md §2): no defective photo, none removed (all earlier results use
+        the 46 photos)
+  - [ ] run 12 again (re-import, NB_VERSION 2026-12-04c, `RESUME_FROM` = latest output, ~2 h); results into §8
+  - [ ] optional: a cleaner photo set (1× / 2× same-spot pairs, 10+, exposure lock, few people) for a test with
+        statistics
   - [ ] figures (panels, fly-through) for the #5 report / slides
 - [ ] "enhancement experiment" template (config + eval command)
 - [ ] VGGT / Pi3 / DA2 comparisons (not started)

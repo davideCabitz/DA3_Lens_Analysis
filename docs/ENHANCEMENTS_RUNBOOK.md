@@ -359,11 +359,17 @@ the same time.
 
    There are no `da3-result/1` records: these are demos, not Sec. 6 runs.
 5. **Second sessions (2026-12-04).**
-   - **12, exploratory arms** (ZOOM_DETAIL.md §5b: `gs_colmap_nozoom`, `gs_da3_po`, `gs_da3_nozoom_po`):
-     - re-import 12 (NB_VERSION `2026-12-04b`);
-     - attach the first run's output and set `RESUME_FROM` to it;
-     - Run All. Only the SfM `nozoom` (CPU) and the 3 new trainings run, then the report and video with all 7 arms.
-       About 1.5 h.
+   - **12, exploratory arms**:
+     - the arms:
+       - ZOOM_DETAIL.md §5b: `gs_colmap_nozoom`, `gs_da3_po`, `gs_da3_nozoom_po`;
+       - §5c: `gs_colmap_1x`, `gs_colmap_1x2x`, `gs_colmap_1xv2x` (no 0.5× photos; real vs virtual 2×).
+     - re-import 12 (NB_VERSION `2026-12-04c`);
+     - attach the latest earlier output and set `RESUME_FROM` to it;
+     - Run All. Only the new jobs run:
+       - on the CPU: the virtual 2× views (`zoom_detail.py virtual`), and SfM `nozoom` / `1x` / `1x2x` / `1xv2x`;
+       - on the GPUs: 6 trainings;
+       - then the report (all 10 arms, verdicts E1-E5) and the video.
+     - About 2 h; about 1 h if a version-b session already finished the §5b arms.
      - `EXPLORATORY = False` gives the registered 4 arms only.
    - **13, MVS fix** (pycolmap 4.x `stereo_fusion` output type):
      - no re-import needed;

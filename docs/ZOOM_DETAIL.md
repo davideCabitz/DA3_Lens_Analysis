@@ -3,7 +3,8 @@
 Status 2026-12-04:
 - **3a run: no clear gain** from the zoomed photos (mixed signs, §5 rule). The DA3 start loses 2.45 dB to the
   COLMAP start because DA3's cameras are about 1° (12–18 px) off, and the zoomed photos make them worse. See §8.
-  Exploratory arms added (§5b), not run yet.
+  Exploratory arms added (§5b: good cameras / stronger camera correction; §5c: no 0.5× photos, real vs virtual 2×),
+  not run yet.
 - **3b:** the first run's MVS arms failed when writing `fused.ply` (a pycolmap 4.x API change, fixed). The DA3 arms
   ran: preliminary, no gain (2 / 8 pairs). Rerun pending.
 
@@ -39,6 +40,31 @@ Notebooks `12_zoom_gs` (3a) and `13_zoom_mvs` (3b) run in parallel.
 - **Intrinsics:** pinhole, f = f35 / 43.27 mm × image diagonal, principal point at the centre. They are held fixed
   everywhere, including in COLMAP: #4 found COLMAP's free 2× focal length about 30% too long. `sfm` stops if COLMAP
   changed them.
+- **Exploratory subsets (§5c):** `1x` (the 34 1× training photos, no 0.5× and no 2×), `1x2x` (`1x` + the 4 training
+  2× photos), `1xv2x` (`1x` + 4 virtual 2× views; `scripts/zoom_detail.py virtual`).
+
+**Photo check (2026-12-04, EXIF + full-resolution crops of the originals):**
+- **Capture:**
+  - one iPhone 16 Pro, all 46 photos within 2 minutes (14:15:21–14:17:16);
+  - daylight, ISO 50–100, 1/1300–1/4900 s;
+  - no motion blur: the photos with the lowest sharpness scores are sharp at full resolution, and the low scores come
+    from smooth stone and sky.
+- **Lenses:**
+  - The 1× and 2× photos come from the same main camera (6.765 mm f/1.78). The 2× photo is a 12 MP crop of its
+    48 MP sensor; the 1× photo is 24 MP from the whole sensor.
+  - So at native resolution a 2× photo has about 1.41× the linear pixel density of a 1× photo over the same region.
+    At the 1600 px working size it has 2×, because the 1× photos are shrunk more.
+  - The 0.5× photos come from a different camera, the ultrawide (2.22 mm f/2.2), whose EXIF f35 is a whole number
+    (14 mm).
+- **Pairs:** 5 of the 6 2× / 0.5× pairs were taken from the same spot (COLMAP: centres 1–3% of the distance to the
+  fountain apart, axes 1–2° apart). IMG_4875 / IMG_4876 were not: 14% apart, axes 10° apart.
+- **Transients:**
+  - people on the steps in most 1× photos;
+  - a walker and a bike in IMG_4853–4858;
+  - a person close to the lens in IMG_4868;
+  - auto exposure: mean brightness 109–149.
+- **No photo is removed.** None is defective. Every result so far (#4's demo, #5's frozen plan, 3a's first run) used
+  all 46, and the people are in most photos anyway. A cleaner set would be a new dataset (§8, open).
 
 ## 3. Demo 3a: Gaussian Splatting (notebook 12, `gs.py`)
 
@@ -153,6 +179,52 @@ separately labelled arm.
 
 `gs-report` computes the verdicts (section "Decisions" of `summary.md`, `decisions` in `summary.json`).
 
+## 5c. Exploratory 3a arms without the 0.5× photos, and a virtual-2× control (added 2026-12-04, before running)
+
+**Why.** The registered design has three weaknesses (discussion of 2026-12-04):
+- The 0.5× photos are in both arms. They come from another camera and degrade DA3's cameras: median rotation error
+  1.05° against 0.63° for the 1× photos.
+- "With zoom" also means "4 more photos".
+- At 1600 px the 2× photos have twice the 1× pixel density, but only 1.41× at native resolution (§2).
+
+All three arms use the COLMAP start (good cameras), so the zoom question is asked without DA3's camera error:
+
+| arm | start | trained on |
+|---|---|---|
+| `gs_colmap_1x` | COLMAP SfM on `1x` | 34 × 1× |
+| `gs_colmap_1x2x` | COLMAP SfM on `1x2x` | 34 × 1× + 4 × 2× (real) |
+| `gs_colmap_1xv2x` | COLMAP SfM on `1xv2x` | 34 × 1× + 4 × 2× (virtual) |
+
+**Virtual 2× view** (`photos.add_virtual_zooms`, from `sfm_train`'s poses and sparse points). For each training 2×
+photo:
+- **Partner:** the wide (0.5×) training photo whose centre is nearest, i.e. the same-spot partner. Pairs:
+  4875 / 4876, 4879 / 4880, 4881 / 4882, 4885 / 4886.
+- **Camera:** placed at the partner's centre and aimed at the point the real 2× photo looks at (its optical axis at
+  the median depth of its sparse points). It keeps the real photo's roll and its EXIF intrinsics.
+- **Pixels:** warped from the partner's **full-resolution** original by the exact rotation + focal-change homography,
+  about 1.36× upsampling.
+
+The virtual view therefore has the same framing, focal length and count as the real 2× photos, and almost the same
+viewpoint (except the 4875 / 4876 pair, 14% apart, which is why the view is re-aimed). But it carries only the detail,
+colour and sharpness that the wide photo has. Each arm has its own SfM, so no point is triangulated from a photo the
+arm does not use.
+
+**Rules** (§5 rule = better on both held-out 2× photos in all of PSNR, SSIM, LPIPS):
+- **E4, zoom without the ultrawide:** `gs_colmap_1x2x` vs `gs_colmap_1x`.
+- **E5, real optical detail:** `gs_colmap_1x2x` vs `gs_colmap_1xv2x`. Same count, framing and viewpoints; only the
+  real 2× pixels differ.
+- Descriptive only: `gs_colmap_1xv2x` vs `gs_colmap_1x` (more views at the same framing, no new detail).
+
+**Reading:**
+- E4 gain and E5 gain: the real 2× photos add detail that 3DGS uses, beyond extra views and framing.
+- E4 gain, E5 not: the gain comes from the extra views / framing, not from the zoom's optical detail.
+- E4 not a gain: no measurable zoom gain even without the ultrawide and with good cameras.
+
+**Limits that stay:**
+- 1 scene and 2 test views.
+- The 1600 px working size: the 2× advantage at native resolution is only 1.41×.
+- The virtual views also differ in colour (ultrawide pipeline), which PSNR sees.
+
 ## 6. What can and cannot be claimed
 
 Published, not ours:
@@ -195,11 +267,15 @@ Then Save Version → Save & Run All.
   and logs, but no point clouds or Gaussians; those stay downloadable in each notebook's output.
 
 **Second sessions (2026-12-04):**
-- **12 (exploratory arms, §5b):**
-  - re-import the notebook (NB_VERSION 2026-12-04b);
-  - attach the first run's output and set `RESUME_FROM` to it;
-  - Run All. Only the new jobs run: SfM `nozoom` on the CPU, 3 trainings, their test views, then the report and video
-    with all 7 arms. About 1.5 h.
+- **12 (exploratory arms, §5b + §5c):**
+  - re-import the notebook (NB_VERSION 2026-12-04c);
+  - attach the latest earlier output and set `RESUME_FROM` to it;
+  - Run All. Only the new jobs run:
+    - on the CPU: the virtual 2× views, and SfM `nozoom` / `1x` / `1x2x` / `1xv2x`;
+    - on the GPUs: 6 trainings and their test views;
+    - then the report (all 10 arms) and the video (6 arms, `VIDEO_ARMS`).
+  - About 2 h. If a session with version 2026-12-04b already finished its 3 arms, resuming from its output runs only
+    the 3 §5c arms (about 1 h).
 - **13 (MVS fix):**
   - the cells did not change, so no re-import is needed;
   - attach the first run's output and set `RESUME_FROM`, so that SfM and DA3 are skipped;
@@ -297,9 +373,16 @@ Cannot be said:
   `gs_colmap_nozoom`).
 - anything beyond one scene and 2 test views.
 
-**Follow-up:** the exploratory arms of §5b (`gs_colmap_nozoom`, `gs_da3_po`, `gs_da3_nozoom_po`). They are in notebook
-12 (`EXPLORATORY = True`, NB_VERSION 2026-12-04b); results pending. The focal lengths stay EXIF: the problem is DA3's
-poses, and the EXIF focal lengths are right (#4).
+**Follow-up:** the exploratory arms are in notebook 12 (`EXPLORATORY = True`, NB_VERSION 2026-12-04c); results pending.
+- §5b: `gs_colmap_nozoom`, `gs_da3_po`, `gs_da3_nozoom_po`.
+- §5c: `gs_colmap_1x`, `gs_colmap_1x2x`, `gs_colmap_1xv2x`, with the 0.5× photos left out and a virtual-2× control.
+
+The focal lengths stay EXIF: the problem is DA3's poses, and the EXIF focal lengths are right (#4).
+
+**Open (needs new photos, not code):** a cleaner dataset.
+- 1× / 2× pairs from the same spot instead of 0.5× / 2×, and 10 or more of them, so that there are enough held-out 2×
+  views for statistics;
+- exposure locked (AE/AF lock), and few people (early morning).
 
 ### 3b: multi-view stereo
 

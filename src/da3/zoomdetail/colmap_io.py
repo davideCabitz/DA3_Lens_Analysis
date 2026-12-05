@@ -204,12 +204,32 @@ def load_sfm(folder) -> dict:
 
 
 # ----------------------------------------------------------------------------- dense MVS
+def write_stereo_config(stereo_dir, refs, sources=None) -> list[str]:
+    """Restrict a COLMAP stereo workspace to depth maps of the images `refs` (names as in the workspace, e.g.
+    IMG_1.png): stereo/patch-match.cfg lists each with its explicit source images (`sources[name]`, other names) or
+    COLMAP's automatic choice ("__auto__, 20"); stereo/fusion.cfg fuses only `refs`. Names not in the workspace's
+    images/ folder are dropped (from the sources too). Returns the reference names kept."""
+    stereo_dir = Path(stereo_dir)
+    have = {p.name for p in (stereo_dir.parent / "images").iterdir()} if (stereo_dir.parent / "images").is_dir() else None
+    keep = [r for r in refs if have is None or r in have]
+    lines = []
+    for r in keep:
+        src = [s for s in (sources or {}).get(r, []) if s != r and (have is None or s in have)]
+        lines += [r, ", ".join(src) if src else "__auto__, 20"]
+    stereo_dir.mkdir(parents=True, exist_ok=True)
+    (stereo_dir / "patch-match.cfg").write_text("\n".join(lines) + "\n")
+    (stereo_dir / "fusion.cfg").write_text("\n".join(keep) + "\n")
+    return keep
+
+
 def dense(sfm_dir, out, workspace=None, max_image_size: int = -1, poisson: bool = False, images=None,
-          log=print) -> dict:
+          only=None, sources=None, log=print) -> dict:
     """PatchMatch stereo + fusion of an `sfm` folder (CUDA build of pycolmap required) -> <out>/fused.ply, dense.json
     (+ a Poisson mesh with `poisson`: CPU, slow on millions of points). The workspace (image copies, depth maps:
     ~1-2 GB) goes to `workspace` (default <out>/mvs) and is deleted at the end. `images`: the photo folder (default:
-    the one the SfM read, model.json)."""
+    the one the SfM read, model.json). `only` (stems): depth maps and fusion of these photos only, each matched
+    against `sources[stem]` (stems) or COLMAP's automatic choice (FAR_ZOOM.md §6: the close-range reference photos of
+    a detail, matched only with each other, cameras from the evaluation model)."""
     pycolmap = _pycolmap()
     if not has_cuda():
         raise SystemExit("this pycolmap has no CUDA: PatchMatch stereo needs `pip install pycolmap-cuda12`")
@@ -224,6 +244,15 @@ def dense(sfm_dir, out, workspace=None, max_image_size: int = -1, poisson: bool 
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
     pycolmap.undistort_images(str(mvs), str(sfm_dir / "model"), str(images))
+    refs = None
+    if only is not None:
+        name = lambda s: f"{s}.png"                         # image names in the model (`sfm` links <stem>.png)
+        refs = write_stereo_config(mvs / "stereo", [name(s) for s in only],
+                                   {name(s): [name(x) for x in v] for s, v in (sources or {}).items()})
+        if not refs:
+            raise SystemExit(f"[dense] none of the {len(only)} photos to reconstruct is registered in {sfm_dir}")
+        log(f"[dense] {out.name}: depth maps of {len(refs)} / {len(only)} photos only"
+            + (", each matched with its own source photos" if sources else ""))
     t_und = time.time()
     po = pycolmap.PatchMatchOptions()
     _set(po, max_image_size=int(max_image_size), geom_consistency=True, gpu_index="0")
@@ -256,6 +285,7 @@ def dense(sfm_dir, out, workspace=None, max_image_size: int = -1, poisson: bool 
     shutil.rmtree(mvs, ignore_errors=True)
     P, _ = read_ply_points(fused)
     res = {"sfm_dir": str(sfm_dir), "fused": str(fused), "points": int(len(P)), "mesh": mesh,
+           "only": [Path(r).stem for r in refs] if refs is not None else None,
            "max_image_size": int(max_image_size), "time_s": {"undistort": round(t_und - t0, 1),
                                                            "patch_match": round(t_pm - t_und, 1),
                                                            "fusion": round(t_fu - t_pm, 1)}}

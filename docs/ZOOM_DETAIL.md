@@ -8,13 +8,17 @@ Status 2026-12-04:
   - A virtual 2× with no new detail does as well as the real one.
   - The limit is the 3DGS reconstruction's own quality (fine detail missing in every arm), not the photo resolution.
   - 3a is closed on this photo set. See §8.
-- **3b:** the second run produced all 4 clouds, but **the warp test is not valid as implemented**.
-  - The renderer draws MVS points as single pixels and DA3 points as 3 × 3 squares.
-  - So the "common pixels" shrink to 0–1917 per pair, and §5's rule cannot be evaluated.
-  - DA3 vs DA3 (same rendering): no gain, as #5 predicts. MVS vs MVS: not measured.
-  - Renderer fixed, with checks stated before the rerun (§8). Scoring-only rerun pending (§7).
+- **3b, after the renderer fix:** both checks passed (fill ≥ 0.92, 8 / 8 pairs measurable).
+  - **MVS: no gain** (2 / 8 pairs): the two clouds are practically identical.
+  - **DA3's own cloud: "gain" by the §5 rule** (6 / 8, exactly the threshold).
+    - Small: −0.006 in 1 − SSIM, against a gap of 0.08 to MVS.
+    - Mixed on IMG_4877.
+    - Most likely more depth maps / tokens on the zoomed region, not optical detail (no virtual control in 3b).
+  - The second run's scoring was invalid: MVS points were drawn as 1 px dots. That fix was made after seeing it, with
+    the checks stated before the rerun (§8).
 
-Notebooks `12_zoom_gs` (3a) and `13_zoom_mvs` (3b) run in parallel.
+Notebooks `12_zoom_gs` (3a) and `13_zoom_mvs` (3b) run in parallel. **Next: demo 3c** ([FAR_ZOOM.md](FAR_ZOOM.md),
+planned 2026-12-05): a new capture with far photos and 2× / 5× photos of details, which this photo set could not test.
 **These are demos, not enhancements of DA3:** every method used here is published (§6). Nothing here is claimed as new.
 
 ## 1. Why, after #5
@@ -539,6 +543,10 @@ fine-detail score equally and does not change the comparisons.
   views for statistics;
 - exposure locked (AE/AF lock), and few people (early morning).
 
+→ Planned as **demo 3c** ([FAR_ZOOM.md](FAR_ZOOM.md), 2026-12-05). It uses far photos instead of close 1× photos, so
+that the resolution gap is 2–5×. Each detail gets ladder spots (1× / 2× / 5× from the same place) and close-range
+reference photos as a geometry ground truth. There are about 8 test views.
+
 ### 3b: multi-view stereo
 
 **First run 2026-12-04 (notebook 13): the MVS arms failed at the last step.**
@@ -564,10 +572,10 @@ fine-detail score equally and does not change the comparisons.
 **Second run 2026-12-04 (notebook 13, commit fde5604, resumed; 12 passed / 1 GPU test skipped): all 4 arms ran, but
 the warp test is not valid as implemented. No conclusion either way.**
 
-Records: [reports/figures/zoom_detail/3b_mvs/](../reports/figures/zoom_detail/3b_mvs/)
-- `summary.md`, `warp.json` (every pair), `mvs_eval.log`;
-- `mvs_*_dense.json`, `sfm_all_model.json`;
-- panels as JPEG.
+Records: [reports/figures/zoom_detail/3b_mvs/run2_invalid/](../reports/figures/zoom_detail/3b_mvs/run2_invalid/)
+- `summary.md`, `warp.json` (every pair), `mvs_eval.log`, panels as JPEG;
+- the clouds' `mvs_*_dense.json` and `sfm_all_model.json` are one level up. They are shared with the third run (the
+  same clouds).
 
 Run facts:
 - PatchMatch + fusion: 719k points (`train`, 1637 s) and 681k (`nozoom`, 1484 s).
@@ -654,3 +662,79 @@ Unit tests (`tests/test_zoomdetail.py`):
 - the 4th-neighbour spacing of a two-view merged cloud is the sampling step.
 
 **Rerun:** only the scoring runs (§7). The clouds are in the second run's output.
+
+**Third run 2026-12-04 (scoring only, fixed renderer, commit 0cb3599, 19 passed / 1 GPU test skipped) [official]:
+the test is valid. MVS: no gain. DA3's cloud: "gain" by the §5 rule, at the threshold and small.**
+
+Records: [reports/figures/zoom_detail/3b_mvs/](../reports/figures/zoom_detail/3b_mvs/)
+- `summary.md`, `warp.json`, `mvs_eval.log`;
+- panels as JPEG.
+
+**Checks (stated before the rerun): both pass.**
+- Fill of the held-out 2× views: 0.92–0.99 for every arm (MVS 0.92 / 0.95, DA3 0.97–0.99). The second run's speckle
+  gave about 0.3.
+- Measurable pairs: 8 / 8, with 208k–375k common window pixels per pair. The second run had 0–1917.
+- The MVS clouds now cover 51% of the 2× views (24% before).
+
+| arm | points in the detail region | splat size (‰ of the region) | coverage of the 2× views | warp error, common pixels (mean of 8 pairs) |
+|---|---|---|---|---|
+| `mvs` | 469k | 0.37 | 0.510 | 0.515 |
+| `mvs_nozoom` | 434k | 0.38 | 0.509 | 0.514 |
+| `da3` | 1.82M | 0.43 | 0.557 | 0.606 |
+| `da3_nozoom` | 1.68M | 0.45 | 0.541 | 0.612 |
+
+Per pair (`summary.md`), as the difference zoomed − not zoomed in 1 − SSIM (negative = the zoomed arm is better):
+
+| held-out | sources 4868 / 4869 / 4867 / 4866 (IMG_4877), 4851 / 4852 / 4850 / 4849 (IMG_4883) | `mvs` − `mvs_nozoom` | `da3` − `da3_nozoom` |
+|---|---|---|---|
+| IMG_4877 | 4 pairs | +0.004 / +0.003 / +0.006 / +0.002 | −0.017 / −0.043 / +0.024 / +0.007 |
+| IMG_4883 | 4 pairs | +0.001 / +0.001 / −0.001 / −0.002 | −0.002 / −0.004 / −0.010 / −0.008 |
+
+**Decisions (§5 rule, unchanged: the zoomed arm better in ≥ 6 of 8 pairs):**
+- **`mvs` vs `mvs_nozoom`: no gain.**
+  - Better in 2 / 8 pairs, median difference +0.0015.
+  - The two clouds are practically the same: every difference is ≤ 0.006, and the renders look identical in the
+    panels.
+- **`da3` vs `da3_nozoom`: gain.**
+  - Better in 6 / 8 pairs, exactly the threshold. Median difference −0.0062, mean −0.0066.
+  - The rule was stated before the runs, so the verdict stands as "gain".
+
+**Reading of the DA3 verdict** (descriptive; it does not change the verdict):
+- **Small.** −0.006 against a gap of 0.08 between MVS and DA3.
+- **Not uniform.**
+  - On IMG_4877: two clear wins (−0.017, −0.043) and two losses (+0.024, +0.007).
+  - On IMG_4883: four small wins (−0.002 to −0.010).
+  - The median of the 8 per-pair errors is even slightly lower without the zoom (0.613 vs 0.620). Only the paired
+    count crosses the line.
+- **The likely mechanism is more DA3 samples, not optical detail.**
+  - The 4 training 2× photos add their own DA3 depth maps exactly where the held-out 2× photos look: 1.82M vs 1.68M
+    points in the detail region (+9%), splat size 0.43 vs 0.45 ‰.
+  - So DA3 spends more tokens on that region. That matches #4's measured finding that DA3's depth detail follows
+    tokens, not pixels (LENS.md §12, `nestlow_oracle`).
+  - 3b has no virtual-2× control (only 3a does), so the real 2× pixels cannot be separated from the extra views and
+    tokens here.
+- **§5 expected the opposite pattern** ("a gain for 3a and MVS, none for DA3's cloud"). The data show no gain for 3a
+  and MVS, and a small gain for DA3's cloud.
+
+**Why MVS gains nothing** (a likely reason, not tested):
+- The fused cloud gets only +8% points in the detail region (469k vs 434k).
+- PatchMatch's geometric consistency and the fusion (a point is kept only if at least 5 views agree) check every depth
+  against the neighbouring views, which are mostly 1×. Structure that only the few 2× photos resolve cannot be
+  confirmed, so it does not survive.
+
+**MVS vs DA3:** MVS is better in 8 / 8 pairs (−0.080; `mvs_nozoom` vs `da3`: −0.085). This is not like-for-like:
+- the DA3 clouds carry DA3's camera error (Sim(3) residual 0.006–0.008 vs 0.0006–0.0007);
+- they are the union of 42 per-view depth maps that do not agree exactly (layered, blurred renders in the panels).
+
+**Can be said:**
+- On this photo set, classical MVS does not turn the 4 training 2× photos into better geometry on the held-out 2×
+  views.
+- DA3's own cloud improves slightly when the 2× photos are added (gain by the §5 rule, at the threshold). Most likely
+  this comes from more depth maps / tokens on that region.
+- DA3's cloud stays far behind COLMAP MVS in this test, largely because of its camera error.
+
+**Cannot be said:**
+- that DA3 uses the zoom's optical detail;
+- anything beyond 1 scene, 2 held-out views and 4 sources each;
+- that the renderer fix is independent of the results. It was made after the second run; the checks and rule were
+  fixed before the third.

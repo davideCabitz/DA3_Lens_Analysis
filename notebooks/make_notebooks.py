@@ -2620,9 +2620,19 @@ def run_jobs(jobs, cpu_slots=2):
     return failed'''
 
 
-def _zd_config(nb: str, out: str, extra: str, version: str) -> str:
-    """Configuration cell of notebooks 12 / 13: version guard, settings, resume, photo folder, the runner.
-    `version`: this notebook's NB_VERSION (bump it whenever its cells change; the other notebook keeps its own)."""
+_ZD_PHOTOS_DOC = r'''PHOTOS = ""            # the Fountain_Zoom photos (46 iPhone JPEGs with EXIF); "" = the folder under /kaggle/input
+                       # that holds IMG_4877 (Add Input > your Fountain_Zoom dataset)'''
+_ZD_PHOTOS_FIND = r'''if not PHOTOS:
+    _hits = sorted(glob.glob("/kaggle/input/**/IMG_4877.*", recursive=True))
+    assert _hits, "no IMG_4877 under /kaggle/input: attach the Fountain_Zoom photos (Add Input) or set PHOTOS"
+    PHOTOS = os.path.dirname(_hits[0])'''
+
+
+def _zd_config(nb: str, out: str, extra: str, version: str, photos_doc: str = _ZD_PHOTOS_DOC,
+               photos_find: str = _ZD_PHOTOS_FIND) -> str:
+    """Configuration cell of notebooks 12 / 13 / 14: version guard, settings, resume, photo folder, the runner.
+    `version`: this notebook's NB_VERSION (bump it whenever its cells change; the other notebooks keep their own).
+    `photos_doc` / `photos_find`: the PHOTOS setting and how an empty one is found under /kaggle/input."""
     return r'''import torch, json, glob, time, subprocess
 from IPython.display import Image, Markdown, display
 T0 = time.time()
@@ -2632,8 +2642,7 @@ assert f'NB_VERSION = "{NB_VERSION}"' in _repo_nb, (
     "These notebook cells are older (or newer) than the repo: File > Import Notebook > notebooks/__NB__.ipynb")
 STOP_H = 11.0          # Kaggle cancels a session at 12 h and then keeps NO output: past STOP_H (hours from here) nothing
                        # new starts and running steps are stopped, so the save cell always runs. Resume with RESUME_FROM
-PHOTOS = ""            # the Fountain_Zoom photos (46 iPhone JPEGs with EXIF); "" = the folder under /kaggle/input
-                       # that holds IMG_4877 (Add Input > your Fountain_Zoom dataset)
+__PHOTOS_DOC__
 MODEL = "da3-large"    # DA3 start, released weights (Large: the best cameras on these photos, LENS.md §10; CC BY-NC)
 DA3_MODE = "orient"    # "orient" = every photo at 504 px, native aspect (the released pass); "lens" = P1 (LENS.md)
 MAX_SIZE = 1600        # working copies: longest side in pixels (= training / MVS / test resolution)
@@ -2651,14 +2660,12 @@ if RESUME_FROM:
     assert os.path.exists(RESUME_FROM), f"RESUME_FROM not found: {RESUME_FROM}"
     _src = f"{RESUME_FROM}/{os.path.basename(OUT)}" if os.path.exists(f"{RESUME_FROM}/{os.path.basename(OUT)}") else RESUME_FROM
     !cp -rn {_src}/* {OUT}/
-if not PHOTOS:
-    _hits = sorted(glob.glob("/kaggle/input/**/IMG_4877.*", recursive=True))
-    assert _hits, "no IMG_4877 under /kaggle/input: attach the Fountain_Zoom photos (Add Input) or set PHOTOS"
-    PHOTOS = os.path.dirname(_hits[0])
+__PHOTOS_FIND__
 print("photos:", PHOTOS, "| GPUs:", NGPU, "| model:", MODEL, DA3_MODE, "| time budget", STOP_H, "h")
 OUT_OF_TIME = False
 '''.replace("__NB__", nb).replace("__OUT__", out).replace("__EXTRA__", extra.strip("\n")).replace(
-        "__VERSION__", version) + _ZD_COMMON
+        "__VERSION__", version).replace("__PHOTOS_DOC__", photos_doc).replace(
+        "__PHOTOS_FIND__", photos_find) + _ZD_COMMON
 
 
 _ZD_PREPARE_MD = """### Photos: working copies, EXIF intrinsics, the fixed hold-out
@@ -2940,6 +2947,223 @@ else:
 !du -sh /kaggle/working/zoom_mvs'''),
 ]
 NOTEBOOKS["13_zoom_mvs"] = ZOOM_MVS_NOTEBOOK
+
+# ----------------------------------------------------------------------------- 14_far_zoom (demo 3c)
+# A new photo set after 3a / 3b: far photos of a fountain + zoomed photos of a few details + close-range reference photos
+# (docs/FAR_ZOOM.md). 3DGS, MVS and DA3 with / without the zoomed photos and with virtual zoom views; the same job runner.
+_FZ_PHOTOS_DOC = r'''PHOTOS = ""            # the far + zoom photo set: far/, zoom/<detail>/, reference/<detail>/ (iPhone JPEGs with EXIF,
+                       # docs/FAR_ZOOM.md §4); "" = the folder under /kaggle/input that holds far/ and zoom/'''
+_FZ_PHOTOS_FIND = r'''if not PHOTOS:
+    _hits = sorted({os.path.dirname(p) for p in glob.glob("/kaggle/input/**/far", recursive=True)
+                    if os.path.isdir(p) and os.path.isdir(os.path.join(os.path.dirname(p), "zoom"))})
+    assert len(_hits) == 1, f"need one folder with far/ and zoom/ under /kaggle/input (found {_hits}): Add Input, or set PHOTOS"
+    PHOTOS = _hits[0]'''
+
+FAR_ZOOM_NOTEBOOK = [
+    md("""# 14 · Demo 3c: far photos + zoomed photos of details
+**Not an enhancement of DA3** (a demo, like 3a / 3b; every method used is published). The use case: a fountain
+photographed from far away (its details only a few pixels wide), plus 2× / 5× photos of a few details. Do the zoomed
+photos make the details better, and is that the zoom's optical detail or just more views of the detail? Released DA3
+weights run by us: setting **[official]**. Plan, capture checklist, rules stated before the capture: `docs/FAR_ZOOM.md`.
+
+| arm | photos | method |
+|---|---|---|
+| `gs_far` / `mvs_far` / `da3_far` | far photos (ring + the 1× photo of every ladder spot) | 3DGS (COLMAP start) / COLMAP stereo / DA3's cloud |
+| `gs_farzoom` / `mvs_farzoom` / `da3_farzoom` | + the zoomed training photos (2×, 5×) | the same |
+| `gs_farvzoom` / `mvs_farvzoom` / `da3_farvzoom` | + *enlarged far photos*: every zoomed photo's camera and framing, pixels from the same-spot far photo's working copy (no new detail) | the same |
+| `gs_farczoom` | + *crops of the full-resolution far photos* (the detail a far photo has before downscaling) | 3DGS |
+| `da3_farzoom_lens` *(exploratory)* | as `da3_farzoom`, P1 (EXIF zoom, LENS.md) | DA3 |
+
+**Tests** (FAR_ZOOM.md §6-7):
+- **3DGS:** the held-out zoomed photos (per detail and lens the middle one by name), LPIPS, exact sign test.
+  - G1: `gs_farzoom` vs `gs_far`.
+  - G2: `gs_farzoom` vs `gs_farvzoom`.
+  - Far check on 2 held-out far photos.
+- **Geometry:** every cloud against COLMAP stereo on the close-range reference photos (never used by any arm), inside
+  each detail's box, F-score at 1% of the box diagonal after ICP.
+  - G3: `mvs_farzoom` vs `mvs_far`.
+  - G4: `da3_farzoom` vs `da3_far`.
+  - `…v`: the same against the enlarged far photos.
+
+| step | time (2× T4, both parts) |
+|---|---|
+| install (gsplat CUDA compile, pycolmap with CUDA), tests | ~15-20 min |
+| photos; COLMAP SfM `all` / `far` / `farzoom` (CPU slots), virtual views, SfM of the virtual subsets | ~30-60 min |
+| DA3 passes (4, GPU) ‖ reference stereo | ~1-1.5 h |
+| 4 trainings + test views ‖ 3 stereo runs (two GPUs) | ~3-4 h |
+| reports | ~15-30 min |
+
+**Two accounts in parallel:** run one copy with `PARTS = ["gs"]` and one with `PARTS = ["geom"]` (the same photos;
+each redoes the shared SfM). Settings: **GPU T4 ×2**, **Internet on**, the photo set attached as input."""),
+    code(SETUP),
+    md("### Configuration"),
+    code(_zd_config("14_far_zoom", "/kaggle/working/far_zoom", r'''
+PARTS = ["gs", "geom"]  # "gs": the 3DGS arms (G1, G2); "geom": MVS / DA3 clouds vs the reference (G3, G4)
+REF_MAX_SIZE = 2400    # working copies of the close-range reference photos (a finer pseudo ground truth)
+STEPS = 15000          # 3DGS iterations of every trained arm
+GS_ARMS = ["gs_far", "gs_farzoom", "gs_farvzoom", "gs_farczoom"]
+DA3_ARMS = ["da3_far", "da3_farzoom", "da3_farvzoom", "da3_farzoom_lens"]   # _lens: P1, exploratory (may run out of memory)
+MVS_ARMS = ["mvs_far", "mvs_farzoom", "mvs_farvzoom"]
+DA3_MAX_POINTS = 8_000_000   # DA3's cloud is scored at the details: keep it dense
+WARP = False           # + 3b's GT-free warp test on the held-out zoomed photos (secondary, descriptive, ~1 h)
+''', "2026-12-05", _FZ_PHOTOS_DOC, _FZ_PHOTOS_FIND)),
+    md("""### Install: pycolmap with CUDA (SfM, stereo), gsplat (CUDA kernels compiled once, part "gs"), LPIPS; unit tests
+`pycolmap-cuda12` in this Python; if it has no CUDA build here, a Python 3.12 side environment runs COLMAP. gsplat
+compiles its kernels on first use (~10 min, only for this GPU); the tests include a short gsplat training."""),
+    code(r'''def colmap_cuda(py):
+    r = subprocess.run([py, "-c", "import pycolmap; print(pycolmap.__version__, bool(pycolmap.has_cuda))"],
+                       capture_output=True, text=True)
+    print(f"{py}: pycolmap", r.stdout.strip() or r.stderr.strip()[-400:])
+    return r.returncode == 0 and r.stdout.strip().endswith("True")
+
+COLMAP_PY = PY
+!pip uninstall -q -y pycolmap 2>/dev/null
+!pip install -q pycolmap-cuda12 lpips
+if not colmap_cuda(COLMAP_PY):
+    print("no CUDA pycolmap for this Python: Python 3.12 side environment for COLMAP (~3 min)")
+    COLMAP_PY = "/tmp/py312cm/bin/python"
+    !pip install -q uv
+    !uv python install 3.12
+    if not os.path.exists(COLMAP_PY):
+        !uv venv /tmp/py312cm --python 3.12
+    !uv pip install -q --python {COLMAP_PY} torch --index-url https://download.pytorch.org/whl/cpu
+    !uv pip install -q --python {COLMAP_PY} numpy scipy opencv-python-headless pillow plyfile einops safetensors omegaconf PyYAML huggingface_hub pycolmap-cuda12
+    assert colmap_cuda(COLMAP_PY), "no CUDA build of pycolmap in either Python: stereo cannot run. Send this cell's output."
+print("COLMAP runs in:", COLMAP_PY)
+if "gs" in PARTS:
+    os.environ.setdefault("CUDA_HOME", "/usr/local/cuda")
+    os.environ["PATH"] = f"{os.environ['CUDA_HOME']}/bin:" + os.environ["PATH"]
+    _cap = torch.cuda.get_device_capability(0)
+    os.environ["TORCH_CUDA_ARCH_LIST"] = f"{_cap[0]}.{_cap[1]}"   # compile for this GPU only (T4: 7.5)
+    os.environ["MAX_JOBS"] = str(os.cpu_count() or 4)
+    !pip install -q ninja jaxtyping rich gsplat
+    t = time.time()
+    import gsplat
+    from gsplat import rasterization
+    _K = torch.tensor([[[50.0, 0, 32], [0, 50.0, 32], [0, 0, 1]]], device="cuda")
+    _img, _alpha, _ = rasterization(torch.tensor([[0.0, 0.0, 3.0]], device="cuda"), torch.tensor([[1.0, 0, 0, 0]], device="cuda"),
+                                    torch.full((1, 3), 0.1, device="cuda"), torch.ones(1, device="cuda"),
+                                    torch.ones(1, 3, device="cuda"), torch.eye(4, device="cuda")[None], _K, 64, 64)
+    print(f"gsplat {gsplat.__version__}: CUDA kernels ready in {time.time() - t:.0f} s (centre alpha {float(_alpha[0, 32, 32, 0]):.2f})")
+    import lpips
+    lpips.LPIPS(net="alex", verbose=False)   # the AlexNet weights, downloaded once
+    del _img, _alpha
+    torch.cuda.empty_cache()
+sh([PY, "-m", "pytest", "-q", "-rfE", "--tb=line", "tests/test_zoomdetail.py"], f"{LOGS}/pytest.log", show=8)'''),
+    md("""### Photos: roles, EXIF lenses, the hold-out rule
+`far/` = 1× photos from far away; `zoom/<detail>/` = at each spot a 1× *ladder* photo, then 2× and 5× without moving;
+`reference/<detail>/` = close-range photos (pseudo ground truth only). Each photo's role is checked against its EXIF
+zoom (a photo in the wrong folder stops here). Held out by the rule stated before the capture: per detail and zoomed
+lens the middle photo by name (the test views); 2 far photos (the far check). The list below shows every photo's role,
+the lens models (a "5×" taken by the main camera is a digital crop: check V5) and the warnings."""),
+    code(r'''sh([PY, Z, "prepare", "--photos", PHOTOS, "--work", WORK, "--max-size", MAX_SIZE, "--max-size-reference", REF_MAX_SIZE],
+   f"{LOGS}/prepare.log", show=0)
+_meta = json.load(open(f"{WORK}/photos.json"))
+assert _meta.get("layout") == "farzoom", "PHOTOS is not a far + zoom set (far/, zoom/<detail>/, reference/<detail>/)"
+assert _meta["subsets"]["targets"], "no held-out zoomed photo: every detail needs >= 3 photos per zoomed lens"
+!cp {WORK}/photos.json {OUT}/photos.json'''),
+    md("""### Run: SfM, virtual views, DA3 passes, reference stereo, the trainings and test views, the stereo runs
+One job per GPU at a time; SfM in CPU slots. `sfm_all` (every photo, also the held-out and reference ones) is the
+evaluation frame: the test views' start cameras and the reference's cameras. Every other arm uses only its own photos.
+The virtual views are re-made every session (seconds). Finished jobs are skipped when resumed."""),
+    code(r'''subset_of = lambda arm: arm.split("_")[1]          # gs_farvzoom -> farvzoom; da3_farzoom_lens -> farzoom
+ARMS = (GS_ARMS if "gs" in PARTS else []) + (DA3_ARMS + MVS_ARMS if "geom" in PARTS else [])
+VSUB = {"v": "farvzoom", "c": "farczoom"}
+KINDS = [k for k, s in VSUB.items() if any(subset_of(a) == s for a in ARMS)]
+needs = lambda s: ["virtual"] if s in VSUB.values() else []
+SFM = ["all", "far", "farzoom"] + [s for s in VSUB.values() if any(subset_of(a) == s for a in ARMS if not a.startswith("da3"))]
+jobs = [Job(f"sfm_{s}", [COLMAP_PY, Z, "sfm", "--work", WORK, "--subset", s, "--out", D(f"sfm_{s}")],
+            D(f"sfm_{s}", "model.json"), gpu=False, after=needs(s)) for s in SFM]
+if KINDS:
+    jobs.append(Job("virtual", [PY, Z, "virtual", "--work", WORK, "--sfm", D("sfm_farzoom"), "--kind", *KINDS,
+                                "--record", D("virtual.json")], f"{WORK}/virtual.json", gpu=False, after=["sfm_farzoom"]))
+if "geom" in PARTS:
+    jobs += [Job(arm, [PY, Z, "da3", "--work", WORK, "--subset", subset_of(arm), "--out", D(arm), "--weights",
+                       f"official:{MODEL}", "--mode", "lens" if arm.endswith("_lens") else DA3_MODE,
+                       "--max-points", DA3_MAX_POINTS], D(arm, "cameras.json"), after=needs(subset_of(arm)))
+             for arm in DA3_ARMS]
+    jobs.append(Job("reference", [COLMAP_PY, Z, "dense", "--sfm", D("sfm_all"), "--out", D("reference"), "--workspace",
+                                  "/tmp/mvs_reference", "--work", WORK, "--only-subset", "reference", "--sources-by-detail"],
+                    D("reference", "dense.json"), after=["sfm_all"]))
+per_arm = {}
+for arm in (GS_ARMS if "gs" in PARTS else []):
+    s = subset_of(arm)
+    per_arm[arm] = [
+        Job(f"train_{arm}", lambda arm=arm, s=s: [PY, Z, "gs-train", "--work", WORK, "--subset", s, "--init",
+                                                  f"colmap:{D('sfm_' + s)}", "--steps", STEPS, "--out", D(arm),
+                                                  "--max-minutes", f"{max(10.0, left_s() / 60 - 45):.0f}"],
+            D(arm, "train.json"), after=[f"sfm_{s}"] + needs(s)),
+        Job(f"eval_{arm}", [PY, Z, "gs-eval", "--work", WORK, "--arm-dir", D(arm), "--eval-sfm", D("sfm_all")],
+            D(arm, "eval", "eval.json"), after=[f"train_{arm}", "sfm_all"])]
+for arm in (MVS_ARMS if "geom" in PARTS else []):
+    s = subset_of(arm)
+    per_arm[arm] = [Job(arm, [COLMAP_PY, Z, "dense", "--sfm", D(f"sfm_{s}"), "--out", D(arm), "--workspace", f"/tmp/{arm}"],
+                        D(arm, "dense.json"), after=[f"sfm_{s}"] + needs(s))]
+PRIORITY = ["gs_far", "gs_farzoom", "mvs_far", "mvs_farzoom", "gs_farvzoom", "mvs_farvzoom", "gs_farczoom"]
+for arm in PRIORITY + [a for a in per_arm if a not in PRIORITY]:   # G1 / G3 first, then the controls
+    jobs += per_arm.pop(arm, [])
+try:
+    FAILED = run_jobs(jobs)
+except OutOfTime as e:
+    OUT_OF_TIME, FAILED = True, []
+    print("NOT FINISHED:", e)
+for s in SFM:
+    if is_done(D(f"sfm_{s}", "model.json")):
+        m = json.load(open(D(f"sfm_{s}", "model.json")))
+        print(f"COLMAP {s}: {m['registered']} / {m['total']} photos registered, unregistered {m['unregistered'][:12]}")
+if is_done(D("virtual.json")):
+    _v = json.load(open(D("virtual.json")))
+    for k, r in (_v["kinds"] if "kinds" in _v else {KINDS[0]: _v}).items():
+        far = max(p["baseline_rel"] for p in r["pairs"])
+        print(f"virtual ({k}, {r['source']}): {len(r['pairs'])} views; partner centres at most {far:.1%} of the depth "
+              f"from the real photo's; upsampled {min(p['upsampling'] for p in r['pairs']):.2f}-"
+              f"{max(p['upsampling'] for p in r['pairs']):.2f}x")
+for arm in DA3_ARMS:
+    if is_done(D(arm, "cameras.json")):
+        c = json.load(open(D(arm, "cameras.json")))
+        print(f"DA3 {arm}: {len(c['stems'])} photos, {c['points']} points, {c['forward_s']:.0f} s")
+for arm in ["reference"] + MVS_ARMS:
+    if is_done(D(arm, "dense.json")):
+        d = json.load(open(D(arm, "dense.json")))
+        print(f"stereo {arm}: {d['points']} fused points, {d['time_s']}")
+print("failed:", FAILED or "none", f"| {hours():.2f} h")'''),
+    md("""### Report, 3DGS (part "gs"): G1 / G2 sign tests on the held-out zoomed photos, the far check, panels"""),
+    code(r'''GS_DONE = [f"{a}={D(a)}" for a in GS_ARMS if is_done(D(a, "eval", "eval.json"))]
+if "gs" in PARTS and GS_DONE and left_s() > 120:
+    sh([PY, Z, "fz-report", "--work", WORK, "--arm", *GS_DONE, "--out", D("report_gs")], f"{LOGS}/fz_report.log", show=1)
+    display(Markdown(open(D("report_gs", "summary.md")).read()))
+    for p in sorted(glob.glob(D("report_gs", "panel_*.png")))[:8]:
+        print(os.path.basename(p))
+        display(Image(p, width=1400))
+else:
+    print("part gs not run here" if "gs" not in PARTS else "no evaluated arm yet / no time left: report next session")'''),
+    md("""### Report, geometry (part "geom"): every cloud vs the close-range reference per detail, G3 / G4; panels
+`report_geom/regions/<detail>/<arm>.ply`: the clouds cut to each detail's box after ICP (MeshLab / Blender; not in the
+zip). Panels: colour, then a relief shading of the same points (geometry without colour)."""),
+    code(r'''GEOM_SPEC = {**{a: f"da3:{D(a)}" for a in DA3_ARMS}, **{a: f"mvs:{D(a)}" for a in MVS_ARMS}}
+ready = lambda a: is_done(D(a, "cameras.json") if a.startswith("da3") else D(a, "dense.json"))
+GEOM_DONE = [f"{a}={s}" for a, s in GEOM_SPEC.items() if ready(a)]
+if ("geom" in PARTS and GEOM_DONE and is_done(D("reference", "dense.json")) and is_done(D("sfm_all", "model.json"))
+        and left_s() > 1200):
+    sh([PY, Z, "geom-eval", "--work", WORK, "--eval-sfm", D("sfm_all"), "--reference", D("reference"),
+        "--arm", *GEOM_DONE, "--out", D("report_geom")], f"{LOGS}/geom_eval.log", show=1)
+    display(Markdown(open(D("report_geom", "summary.md")).read()))
+    for p in sorted(glob.glob(D("report_geom", "panel_*.png"))):
+        print(os.path.basename(p))
+        display(Image(p, width=1400))
+    if WARP and left_s() > 3600:
+        sh([PY, Z, "mvs-eval", "--work", WORK, "--eval-sfm", D("sfm_all"), "--arm", *GEOM_DONE, "--out", D("report_warp"),
+            "--sources", 2, "--source-subset", "far", "--compare", "mvs_farzoom:mvs_far", "mvs_farzoom:mvs_farvzoom",
+            "da3_farzoom:da3_far", "da3_farzoom:da3_farvzoom",
+            "--title", "# Demo 3c (secondary): GT-free warp test on the held-out zoomed photos"], f"{LOGS}/warp.log", show=12)
+else:
+    print("part geom not run here" if "geom" not in PARTS else
+          f"not ready: arms {GEOM_DONE}, reference {is_done(D('reference', 'dense.json'))} (or no time left)")'''),
+    md(_ZD_SAVE_MD.format(out="far_zoom")),
+    code(r'''!cd /kaggle/working && rm -f far_zoom_results.zip && zip -qr far_zoom_results.zip far_zoom -x "*.ply" "*.npz" "*.db" "*/sparse/*" "*/model/*" && ls -la far_zoom_results.zip
+!du -sh /kaggle/working/far_zoom'''),
+]
+NOTEBOOKS["14_far_zoom"] = FAR_ZOOM_NOTEBOOK
 
 
 def main():

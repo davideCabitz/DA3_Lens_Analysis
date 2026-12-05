@@ -381,6 +381,40 @@ the same time.
      - Run All. Only the tests, the photo preparation and the scoring run (about 10 min).
      - `summary.md` now reports the solidity check, the per-pair table and the §5 verdicts.
 
+## 3f. Run `14_far_zoom` (demo 3c: far photos + zoomed photos of details; not an enhancement)
+
+What it tests, the capture checklist and the rules stated before the capture: [FAR_ZOOM.md](FAR_ZOOM.md).
+
+1. **Photos.**
+   - Sort the capture into `far/`, `zoom/<detail>/` and `reference/<detail>/` (FAR_ZOOM.md §4). Use original JPEGs
+     with EXIF: never sent through a messaging app.
+   - Upload the folder as a Kaggle dataset.
+   - Record any removed photo in FAR_ZOOM.md §10 **before** the first run.
+2. **Setup.**
+   - Import `notebooks/14_far_zoom.ipynb`; Accelerator = **GPU T4 ×2**, Internet on.
+   - Add Input: the dataset. `PHOTOS = ""` finds the folder that holds `far/` and `zoom/`.
+   - After every push, import the notebook again: the `NB_VERSION` check stops cells that do not match the repo.
+3. **Run.** Save Version → Save & Run All (Commit).
+   - `PARTS = ["gs", "geom"]` runs everything in one session, about 5–7 h.
+   - Two accounts in parallel: one copy with `["gs"]` (4 × 3DGS) and one with `["geom"]` (reference stereo, 3 × MVS,
+     4 × DA3). Each redoes the shared SfM.
+   - Look at the prepare cell first:
+     - every photo's role, lens and EXIF lens model;
+     - the test views (8 expected with 4 details);
+     - the warnings: too few photos per lens, a detail without reference, more than 70 `farzoom` photos, 5× photos
+       that are digital crops.
+   - A photo in the wrong folder stops the run there.
+4. **If a session stops.** The notebook stops itself at 11 h and saves. To resume: attach the output, set
+   `RESUME_FROM`, Run All; finished steps are skipped. A failed step (e.g. `da3_farzoom_lens` out of GPU memory) is
+   reported; the steps that need it are skipped and the others go on.
+5. **Send** `far_zoom_results.zip`:
+   - `report_gs/summary.md` (G1 / G2, far check), `report_geom/summary.md` (G3 / G4, checks V2–V4), their panels and
+     JSON;
+   - `photos.json`, `virtual.json`, logs.
+
+   The PLY files stay in the output (`report_geom/regions/<detail>/*.ply` for MeshLab / Blender). There are no
+   `da3-result/1` records: this is a demo.
+
 ## 4. Save the results (needed for 09)
 
 - Download the zip from the notebook output: `self_audit_results.zip` (05) or

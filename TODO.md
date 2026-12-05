@@ -162,8 +162,11 @@ Top 3 from the multi-agent study (docs/da3_enhancement_report.md §4–5). Run t
         splat size = median 4th-neighbour distance (`median_spacing(k=4)`), `warp.fill_ratio`; `mvs-eval` checks
         (fill >= 0.8 for every arm, pair measurable with >= 1000 common window pixels), per-pair table, §5 verdicts;
         7 new unit tests
-  - [ ] 13 third session (no re-import; `RESUME_FROM` = **second** run's output; scoring only, ~10 min); then
-        ZOOM_DETAIL.md §8 3b
+  - [x] 13 third session 2026-12-04 (scoring only, commit 0cb3599): checks pass (fill 0.92-0.99, 8 / 8 pairs
+        measurable); **MVS no gain** (2 / 8, clouds practically identical); **DA3's cloud "gain" by the §5 rule**
+        (6 / 8 = threshold, −0.006 vs a 0.08 gap to MVS, mixed on IMG_4877; likely more depth maps / tokens, no
+        virtual control in 3b). Records `reports/figures/zoom_detail/3b_mvs/` (second run in `run2_invalid/`);
+        ZOOM_DETAIL.md §8. **3a / 3b done**
   - [x] exploratory 3a arms implemented (ZOOM_DETAIL.md §5b, rules stated before the run): `gs_colmap_nozoom`
         (own SfM `nozoom`), `gs_da3_po` / `gs_da3_nozoom_po` (one Adam per photo, camera lr 1e-3 -> 1e-5;
         `gs.train(pose_per_camera, pose_lr_final)`); `gs-report` computes the verdicts (E1-E3)
@@ -178,8 +181,17 @@ Top 3 from the multi-agent study (docs/da3_enhancement_report.md §4–5). Run t
         the photos; 0.5× photos not destructive (±0.2 dB on the 2× views). Records + §8 updated. **3a closed on this
         photo set**
   - [ ] optional: a cleaner photo set (1× / 2× same-spot pairs, 10+, exposure lock, few people) for a test with
-        statistics
+        statistics -> superseded by demo 3c below
   - [ ] figures (panels, fly-through) for the #5 report / slides
+- [ ] Demo 3c: far photos + zoomed photos of details (docs/FAR_ZOOM.md; a demo, not an enhancement)
+  - [x] plan, capture checklist, hold-out rule and decision rules G1-G4 / checks V1-V5 stated before the capture
+        (2026-12-05)
+  - [x] implemented 2026-12-05 (not run): far + zoom layout in `photos.py` (roles from folders checked against EXIF,
+        hold-out rule, subsets, EXIF lens model / digital-crop check, virtual views `v` / `c`), reference stereo
+        (`colmap_io.dense(only=, sources=)`), `refgeom.py` (regions, F-score vs the reference, region ICP, sign tests),
+        `zoom_detail.py fz-report` / `geom-eval` / `mvs-eval --compare`, 6 tests, notebook `14_far_zoom`
+  - [ ] capture (FAR_ZOOM.md §3), sort into far/ zoom/<detail>/ reference/<detail>/, Kaggle dataset; photo log
+  - [ ] run 14 (both parts, or one part per account), analyse, FAR_ZOOM.md §12
 - [ ] "enhancement experiment" template (config + eval command)
 - [ ] VGGT / Pi3 / DA2 comparisons (not started)
 

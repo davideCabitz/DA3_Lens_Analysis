@@ -41,6 +41,8 @@ class PairConfig:
     min_valid: float = 0.5              # share of valid GT depth inside the zoom box
     max_depth: float | None = None      # deeper GT is invalid (sky)
     tries: int = 12
+    zoom_like_wide: bool = False        # True (#8): the zoom box has the frame's aspect and is rendered at the wide
+                                        # views' size (one batch, like a zoomed photo processed by the released model)
 
 
 def fit14(h: int, w: int, area: int) -> tuple[int, int]:
@@ -92,16 +94,17 @@ def render_box(img, box, out_hw, interp=cv2.INTER_CUBIC):
                           borderMode=cv2.BORDER_REPLICATE)
 
 
-def zoom_box(gt, zoom: float, rng: random.Random, min_valid: float, tries: int):
-    """Integer square box (x0, y0, side, side) of side H / zoom with >= min_valid valid GT, or None."""
+def zoom_box(gt, zoom: float, rng: random.Random, min_valid: float, tries: int, aspect: bool = False):
+    """Integer box (x0, y0, bw, bh) with >= min_valid valid GT, or None: square of side H / zoom, or (aspect=True)
+    H / zoom x W / zoom (the frame's aspect, rounded to integers)."""
     H, W = gt.shape
-    side = max(8, int(round(H / zoom)))
-    side = min(side, H, W)
+    bh = min(max(8, int(round(H / zoom))), H, W)
+    bw = min(max(8, int(round(W / zoom))), W) if aspect else bh
     valid = np.isfinite(gt) & (gt > 0)
     for _ in range(tries):
-        x0, y0 = rng.randint(0, W - side), rng.randint(0, H - side)
-        if valid[y0:y0 + side, x0:x0 + side].mean() >= min_valid:
-            return (x0, y0, side, side)
+        x0, y0 = rng.randint(0, W - bw), rng.randint(0, H - bh)
+        if valid[y0:y0 + bh, x0:x0 + bw].mean() >= min_valid:
+            return (x0, y0, bw, bh)
     return None
 
 
@@ -115,7 +118,7 @@ def make_group(scene: CanonicalScene, frame_ids, cfg: PairConfig, rng: random.Ra
         rgbs.append(rgb)
         gts.append(np.where(np.isfinite(d) & (d > 0), d, 0.0).astype(np.float32))
     H, W = rgbs[0].shape[:2]
-    box = zoom_box(gts[0], zoom, rng, cfg.min_valid, cfg.tries)
+    box = zoom_box(gts[0], zoom, rng, cfg.min_valid, cfg.tries, aspect=cfg.zoom_like_wide)
     if box is None:
         return None
     hw = fit14(H, W, cfg.wide_area)
@@ -124,7 +127,7 @@ def make_group(scene: CanonicalScene, frame_ids, cfg: PairConfig, rng: random.Ra
     wide_gt = np.stack([nearest(g, hw) for g in gts])
     K_nat = scene.K[list(frame_ids)]
     K_wide = np.stack([scale_K(k, sx, sy) for k in K_nat])
-    zhw = (cfg.zoom_side, cfg.zoom_side)
+    zhw = hw if cfg.zoom_like_wide else (cfg.zoom_side, cfg.zoom_side)
     x0, y0, bw, bh = box
     real = resize(rgbs[0][y0:y0 + bh, x0:x0 + bw], zhw)
     virtual = render_box(wide[0], (x0 * sx, y0 * sy, bw * sx, bh * sy), zhw)

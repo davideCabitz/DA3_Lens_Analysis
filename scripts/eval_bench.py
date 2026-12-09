@@ -51,6 +51,13 @@ Enhancement hooks:
   residual head on each zoomed photo's source frame, e.g. "arm=zr_gtcam,plan=plan_hiroom.json,ckpt=head.pt"
   (da3.enhancements.zoom_residual, docs/ZOOM_RESIDUAL.md; only after gate R0 PASS). Unposed modes only; protocol
   input "zoomnest:+zoom". Pass the same --zoom-residual with --eval-only.
+* `--ray-lora SPEC`: enhancement #8, ray_lora: #5's "+zoom" protocol, one released-style pass over frames + zoomed
+  photos with the trained adapter (LoRA + ray embedding from the known intrinsics), e.g.
+  "arm=rl_gtcam,plan=plan_hiroom.json,ckpt=adapter.pt" (da3.enhancements.ray_lora, docs/RAY_LORA.md; only after gate
+  RL0 PASS). Unposed modes only; protocol input "zoomnest:+zoom". Pass the same --ray-lora with --eval-only.
+* `--zoom-tto SPEC`: enhancement #9, zoom_tto: #5's "+zoom" protocol, level 1 plus a per-scene test-time optimised
+  residual on each zoomed photo's source frame, e.g. "arm=zt_gtcam,plan=plan_hiroom.json" (da3.enhancements.zoom_tto,
+  docs/ZOOM_TTO.md). Unposed modes only; protocol input "zoomnest:+zoom". Pass the same --zoom-tto with --eval-only.
 """
 
 from __future__ import annotations
@@ -148,6 +155,8 @@ def main():
     ap.add_argument("--foveated", default="", help="enhancement #2 spec, e.g. 'fraction=0.25,context_res=252'")
     ap.add_argument("--lens", default="", help="enhancement #4 spec, e.g. 'arm=canon_self,zoom=2,fraction=0.3'")
     ap.add_argument("--zoomnest", default="", help="enhancement #5 spec, e.g. 'arm=zoomnest,plan=plan_eth3d.json'")
+    ap.add_argument("--ray-lora", default="", help="enhancement #8 spec, e.g. 'arm=rl_gtcam,plan=p.json,ckpt=adapter.pt'")
+    ap.add_argument("--zoom-tto", default="", help="enhancement #9 spec, e.g. 'arm=zt_gtcam,plan=p.json'")
     ap.add_argument("--zoom-residual", default="", help="enhancement #7 spec, e.g. 'arm=zr_gtcam,plan=p.json,ckpt=head.pt'")
     ap.add_argument("--poisson-zoom", default="", help="enhancement #6 spec, e.g. 'arm=pz_gtcam,plan=plan_hiroom.json'")
     ap.add_argument("--adapter", default=None,
@@ -205,6 +214,33 @@ def main():
         if not any(item.strip().startswith("res=") for item in args.poisson_zoom.split(",")):
             pz_spec = _replace(pz_spec, res=args.process_res)
 
+    zoom_hooks = [h for h in ("zoomnest", "lens", "foveated", "dump_audit", "meter", "adapter", "poisson_zoom",
+                              "zoom_residual", "ray_lora", "zoom_tto") if getattr(args, h)]
+    rl_spec = zt_spec = None
+    for flag, mod, cls in (("ray_lora", "da3.enhancements.ray_lora", "RayLoraSpec"),
+                           ("zoom_tto", "da3.enhancements.zoom_tto", "ZoomTTOSpec")):
+        text = getattr(args, flag)
+        if not text:
+            continue
+        opt = "--" + flag.replace("_", "-")
+        if len(zoom_hooks) > 1 or args.engine != "ours":
+            ap.error(f"{opt} needs --engine ours and cannot be combined with other enhancement hooks")
+        if "recon_posed" in args.modes:
+            ap.error(f"{opt}: the +zoom protocol is unposed only (modes pose, recon_unposed)")
+        import importlib
+        from dataclasses import replace as _replace
+
+        sp = getattr(importlib.import_module(mod), cls).parse(text)
+        for key in ("plan", "ckpt"):
+            if getattr(sp, key, ""):
+                sp = _replace(sp, **{key: str(Path(getattr(sp, key)).resolve())})
+        if not any(item.strip().startswith("res=") for item in text.split(",")):
+            sp = _replace(sp, res=args.process_res)
+        if flag == "ray_lora":
+            rl_spec = sp
+        else:
+            zt_spec = sp
+
     zr_spec = None
     if args.zoom_residual:
         if (args.zoomnest or args.lens or args.foveated or args.dump_audit or args.meter or args.adapter
@@ -260,7 +296,17 @@ def main():
             from da3.enhancements.self_audit import AuditDumper
 
             dumper = AuditDumper(ray_solver=official_ray_solver, repass=not args.no_repass)
-        if zr_spec is not None:
+        if rl_spec is not None:
+            from da3.enhancements.ray_lora.adapter import RayLoraAPI
+
+            api = RayLoraAPI(model, args.device, spec=rl_spec, use_ray_pose=args.use_ray_pose,
+                             skip_existing=args.skip_existing)
+        elif zt_spec is not None:
+            from da3.enhancements.zoom_tto.adapter import ZoomTTOAPI
+
+            api = ZoomTTOAPI(model, args.device, spec=zt_spec, use_ray_pose=args.use_ray_pose,
+                             skip_existing=args.skip_existing)
+        elif zr_spec is not None:
             from da3.enhancements.zoom_residual.adapter import ZoomResidualAPI
 
             api = ZoomResidualAPI(model, args.device, spec=zr_spec, use_ray_pose=args.use_ray_pose,
@@ -334,7 +380,9 @@ def main():
         "lens": None if lens_spec is None else lens_spec.to_text(),
         "zoomnest": None if zn_spec is None else zn_spec.to_text(),
         "poisson_zoom": None if pz_spec is None else pz_spec.to_text(),
-        "zoom_residual": None if zr_spec is None else zr_spec.to_text(), "efficiency": efficiency,
+        "zoom_residual": None if zr_spec is None else zr_spec.to_text(),
+        "ray_lora": None if rl_spec is None else rl_spec.to_text(),
+        "zoom_tto": None if zt_spec is None else zt_spec.to_text(), "efficiency": efficiency,
         "means": {k: v.get("mean") for k, v in metrics.items()},
         "per_scene": metrics, "metric_crosscheck_ours_vs_harness": cc,
         "time_inference_s": t_inf, "time_total_s": t_all,
@@ -363,9 +411,15 @@ def main():
         run_notes.append(f"poisson_zoom: {pz_spec.to_text()}")
     if zr_spec is not None:
         run_notes.append(f"zoom_residual: {zr_spec.to_text()}")
+    if rl_spec is not None:
+        run_notes.append(f"ray_lora: {rl_spec.to_text()}")
+    if zt_spec is not None:
+        run_notes.append(f"zoom_tto: {zt_spec.to_text()}")
     proto_input = lens_spec.protocol_input if lens_spec is not None else (
         zn_spec.protocol_input if zn_spec is not None else (pz_spec.protocol_input if pz_spec is not None else (
-            zr_spec.protocol_input if zr_spec is not None else None)))
+            zr_spec.protocol_input if zr_spec is not None else (
+                rl_spec.protocol_input if rl_spec is not None else (
+                    zt_spec.protocol_input if zt_spec is not None else None)))))
     record = make_record(
         enhancement=args.enhancement, variant=variant, tag=args.tag, setting=setting, weights=args.weights,
         protocol=protocol(args.datasets, scenes or "all", args.max_frames, args.modes, "first",

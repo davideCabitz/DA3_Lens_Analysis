@@ -1,12 +1,12 @@
 # Pre-registered analysis plan, enhancement #7 "zoom_residual" (docs/ZOOM_RESIDUAL.md).
-# STATUS: DRAFT. To be frozen (SHA-256 in docs/ZOOM_RESIDUAL.md §11) after #6's gate P0 is decided and before any
-# zoom_residual run; after that, do NOT edit: every deviation goes to docs/ZOOM_RESIDUAL.md §11.
+# STATUS: FROZEN 2026-12-10 (SHA-256 in docs/ZOOM_RESIDUAL.md §11), after the smoke test and before the gate run.
+# Do NOT edit: every deviation goes to docs/ZOOM_RESIDUAL.md §11.
 #
 # Why (docs/ZOOM_RESIDUAL.md §1): #5's frozen second pass had no extra detail on the zoomed pixels (1.005), and #6
 # tests a training-free transfer of it. #7 trains a small head to read the zoomed pixels into the wide depth as a
 # bounded log-depth residual. Gate R0 tests it cheaply on synthetic held-out scenes against its token-matched
 # virtual-zoom control; anything but PASS stops #7 before any benchmark run.
-status: draft
+status: frozen
 version: 1
 
 ci_level: 0.95

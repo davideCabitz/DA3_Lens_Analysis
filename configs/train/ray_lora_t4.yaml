@@ -1,0 +1,50 @@
+# Enhancement #8 ray_lora (docs/RAY_LORA.md): LoRA + ray-angle embedding on the released DA3-Small, Kaggle 2x T4.
+# Gate RL0 trains the two arms in parallel, one per GPU (real on cuda:0, virtual on cuda:1), with the same seed, groups
+# and steps; a longer training (after RL0 PASS) can use DDP over both GPUs (torchrun).
+experiment: ray_lora
+seed: 0
+out_dir: /kaggle/working/rl_runs
+model: {preset: da3-small}       # released weights, frozen; gradient checkpointing through the backbone
+data:
+  sources:                       # canonical format (scripts/prepare_tartanair.py / prepare_vkitti2.py), as #7
+    - {name: tartanair, root: /tmp/canonical/tartanair, weight: 1.0}
+    - {name: vkitti2, root: /tmp/canonical/vkitti2, weight: 1.0}
+  val_fraction: 0.2              # the same scene split as #7 (same split_seed)
+  split_seed: 0
+pairs:                           # src/da3/zoomtrain/pairs.py PairConfig; zoom_like_wide is forced on (one image size)
+  wide_area: 112896              # 336 x 336 pixels per view (aspect kept, multiples of 14): TartanAir -> 294 x 392
+  zoom_side: 336                 # unused with zoom_like_wide (the zoom view takes the wide views' size)
+  zoom_min: 2.0
+  zoom_max: 5.0
+  n_wide_min: 2
+  n_wide_max: 4
+  max_frame_gap: 4
+  min_valid: 0.5
+  max_depth: 200.0
+adapter:                         # src/da3/enhancements/ray_lora/attach.py RayLoraConfig
+  rank: 16
+  alpha: 16.0
+  blocks: lg                     # every block of the L_g segment (4-11 for Small); L_s (0-3) frozen and unchanged
+  ray_embed: true
+  n_freq: 6
+  hidden: 128
+loss:
+  alpha: 1.0                     # gradient term weight (paper L_grad, alpha = 1)
+  w_zoom: 1.0                    # zoom-view terms (at the wide views' shared scale)
+  w_anchor: 0.0                  # optional L1 to the released wide-only depth (off: the GT terms keep the wide views)
+train:
+  steps: 8000                    # upper bound; the wall-clock budget usually ends the run first
+  groups_per_step: 4             # per process, gradient accumulation
+  lr: 2.0e-4
+  warmup: 300
+  min_lr_ratio: 0.05
+  weight_decay: 0.0
+  grad_clip: 1.0
+  amp: true                      # FP16 autocast + GradScaler (T4)
+  budget_h: 8.0
+  ckpt_every_min: 30
+  log_every: 20
+  workers: 3
+val:
+  groups: 300
+  seed: 1

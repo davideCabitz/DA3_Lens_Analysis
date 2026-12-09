@@ -1,6 +1,6 @@
 # Enhancement #7: zoom_residual, a trained head that reads the zoomed pixels
 
-Status 2026-12-09: **draft**, implemented, not run. Second attempt of the four-attempt roadmap (#6 poisson_zoom ->
+Status 2026-12-10: implemented, smoke-tested, config **frozen** (§11), gate R0 not yet run. Second attempt of the four-attempt roadmap (#6 poisson_zoom ->
 **#7 zoom_residual** -> #8 ray_lora -> #9 zoom_tto, strictly in order). Constants: `configs/zoom_residual_analysis.yaml`
 (draft; frozen in §11 after #6's gate P0 is decided and before any #7 run) and `configs/train/zoom_residual_t4.yaml`.
 Notebook `16_zoom_residual`. Setting tag of every number: **[official + trained head]** (released DA3-Small, frozen;
@@ -128,3 +128,11 @@ measured null (H_tok / H_none) with that control.
 ## 11. Freeze and deviations log
 
 * 2026-12-09: draft written with the code; not frozen (waits for #6's P0 decision, roadmap order).
+* 2026-12-10: smoke test on Kaggle (2× T4, draft config; not the gate, never read by it): 18 unit tests pass, zero
+  head = wide on the GPU (4 groups), data 32 TartanAir trajectories (8414 frames) + 5 vKitti2 scenes (1065 frames),
+  training 0.55 s/step with 2 groups per step (20 steps; delta ≈ 0.0004, as expected so early), so the gate's 4000
+  steps at 4 groups take ≈ 1.2-1.5 h per arm. Its R0 printout (FAIL, ratios 1.000) is the near-zero-init head after
+  20 steps, not a result. Nothing in the config changed after the smoke test.
+* 2026-12-10: **frozen**, SHA-256 `6cf4ed4e8a35e0a495da8bd6558853f43a32868b7573ed960ba120a07302dbd1` (LF), before the gate run. Notebook 16: `FROZEN_SHA` set,
+  `SMOKE_TEST = False` by default. #8 and #9 run in parallel on other Kaggle accounts (user's choice; RAY_LORA.md /
+  ZOOM_TTO.md §11): the three gates do not depend on each other and are read independently.

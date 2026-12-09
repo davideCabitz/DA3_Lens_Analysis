@@ -1,0 +1,43 @@
+# Pre-registered analysis plan, enhancement #8 "ray_lora" (docs/RAY_LORA.md).
+# STATUS: FROZEN 2026-12-10 (SHA-256 in docs/RAY_LORA.md §11), before any ray_lora run. Do NOT edit: every deviation
+# goes to docs/RAY_LORA.md §11.
+status: frozen
+version: 1
+
+ci_level: 0.95
+bootstrap: {n: 4000, seed: 0, unit: scene}   # scene-cluster bootstrap, stratified by source, paired across arms
+
+model: da3-small
+train_config: configs/train/ray_lora_t4.yaml
+
+# ---- C0: zero-training check (released weights only; may run before any training, descriptive, no stop)
+# Does DA3's own camera encoder E_c, given the true FOV and poses (posed mode), already fix the zoom view in the joint
+# pass? Reported: joint_c0 / joint and joint_c0 / wide on grad and l1, with CIs. If C0's zoom-view grad is already
+# <= 0.95 x wide (CI), the trained arm must also beat joint_c0 (descriptive, stated here before any run).
+c0:
+  groups: 300
+  compare: [[joint_c0, joint], [joint_c0, wide], [joint, wide]]
+
+# ---- gate RL0: synthetic held-out scenes; anything but PASS stops #8 before any benchmark run
+rl0:
+  groups: 300                      # validation groups 0..299 (val.seed of the train config), same for every arm
+  train_steps: 4000                # both arms, same seed / groups / schedule
+  same_steps: true                 # else INVALID
+  arms:
+    test: real                     # adapter trained on real zoom pixels, run on real zoom pixels, known intrinsics
+    control: virtual               # adapter trained / run on virtual zoom views (from the wide image)
+    reference: wide                # released, wide views only, view 0's depth read on the zoom grid
+  descriptive: [joint, joint_c0, real_on_virtual, virtual_on_real]
+  gates:
+    a: {test: real, reference: wide, metric: grad, stat: ratio, rule: ratio_at_most, threshold: 0.95}
+    b: {test: real, reference: virtual, metric: grad, stat: ratio, rule: below, threshold: 1.0}
+    c: {order: [real, virtual, wide], metric: grad}
+    d: {test: real, reference: wide, metric: l1, stat: diff, rule: at_most, margin: 0.005}       # zoom-view scale
+    e: {test: real, reference: wide, metric: wide_l1, stat: diff, rule: at_most, margin: 0.005}  # wide views kept
+    decision: "PASS iff a, b, d, e PASS and c holds"
+
+# ---- RL1 outline (only after RL0 PASS): #5's +zoom protocol, ETH3D + HiRoom, DA3-Small, rl_gtcam vs rl_gtcam_virtual
+# vs released level 1 (zoomnest_gtcam without level 2), #5's roi_fine on all (region, frame) pairs; the same a-d rules.
+rl1:
+  datasets: [eth3d, hiroom]
+  arms: {test: rl_gtcam, control: rl_gtcam_virtual, reference: level1}

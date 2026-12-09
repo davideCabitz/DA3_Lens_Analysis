@@ -245,11 +245,13 @@ def test_train_saves_resumes_and_validates(tmp_path):
     cfg = _train_cfg(tmp_path)
     m = tiny_model("da3-small")
     run = tmp_path / "runs" / "real"
-    res = train(cfg, "real", run, model=m, log=lambda *_: None, steps=2)
+    # CPU test: pin the device, or on a GPU machine train() moves the shared tiny model to cuda and the
+    # CPU evaluation below fails with an input / weight device mismatch
+    res = train(cfg, "real", run, model=m, log=lambda *_: None, steps=2, device="cpu")
     assert res == {"step": 2, "steps": 2, "status": "done"} and (run / "head.pt").exists() and (run / "last.pt").exists()
     st = torch.load(run / "head.pt", weights_only=False)
     assert set(st["head"]) == set(ZoomResidual(m, proj=8, widths=(8, 8, 8, 8)).head.state_dict())
-    res = train(cfg, "real", run, model=m, log=lambda *_: None)          # resumes at step 2, runs to 3
+    res = train(cfg, "real", run, model=m, log=lambda *_: None, device="cpu")   # resumes at step 2, runs to 3
     assert res["step"] == 3 and len((run / "log.jsonl").read_text().splitlines()) == 3
     _, va = samplers(cfg, 0)
     net = ZoomResidual(m, delta_max=0.1, taper_px=4, proj=8, widths=(8, 8, 8, 8))

@@ -1,5 +1,6 @@
 """Generate the thin Kaggle notebooks (00_setup ... 04_demo_export, 05_self_audit, 06_foveated, 07_lora (+ _colab),
-09_compare_all, 10_lens, 11_zoomnest, 12_zoom_gs, 13_zoom_mvs, 14_far_zoom, 15_poisson_zoom) from the cell lists below.
+09_compare_all, 10_lens, 11_zoomnest, 12_zoom_gs, 13_zoom_mvs, 14_far_zoom, 15_poisson_zoom, 16_zoom_residual) from
+the cell lists below.
 
 All logic lives in src/ and scripts/; notebooks only clone the repo, install pinned deps, attach
 inputs and call scripts. Re-run `python notebooks/make_notebooks.py` after editing this file.
@@ -3433,6 +3434,196 @@ The whole `poisson_zoom/` folder is this version's output (also as `poisson_zoom
     code('''!cd /kaggle/working && rm -f poisson_zoom_results.zip && zip -qr poisson_zoom_results.zip poisson_zoom && ls -la poisson_zoom_results.zip'''),
 ]
 NOTEBOOKS["15_poisson_zoom"] = POISSON_ZOOM_NOTEBOOK
+
+
+ZOOM_RESIDUAL_NOTEBOOK = [
+    md("""# 16 · Enhancement 7: zoom_residual, a trained residual head that reads the zoomed pixels (gate R0)
+Released DA3-Small **frozen** + a small trained head (~1 M parameters), setting **[official + trained head]**. Plan,
+hypotheses, gates: `docs/ZOOM_RESIDUAL.md` · constants: `configs/zoom_residual_analysis.yaml` (frozen before the gate) ·
+training config: `configs/train/zoom_residual_t4.yaml`.
+
+**Idea.** #5 showed that a second, frozen DA3 pass on a zoomed view adds no detail on its own pixels (1.005). #7 trains
+a head to read the zoomed view (pixels + frozen DINOv2 features) next to the wide pass and predict a bounded log-depth
+residual, D = D_wide · exp(δ), |δ| ≤ 0.1, gated, tapered to 0 at the zoom view's edge; zero-initialised, so an
+untrained head is the released model bit-identically.
+
+**The control.** The same head trained and run on *virtual* zoom views: the wide image's box rendered at the zoom
+size (same field of view, same tokens, no real extra pixels). A real gain needs **Real < Virtual < Wide** (errors).
+
+| Part | What | Time (2× T4) |
+|---|---|---|
+| 0 · checks | unit tests (CPU); zero-head parity with the released weights (GPU) | ~10 min |
+| 1 · data | TartanAir (Kaggle input) + vKitti2 (streamed) -> canonical format (or `CANON_FROM`) | ~40 min |
+| 2 · training | `real` on GPU 0 and `virtual` on GPU 1 in parallel, the same steps / seed / groups; resumable | ~1-3 h |
+| 3 · gate R0 | `val` on 300 held-out groups (validation scenes), then `analyse`: R0a-d, `summary.md` | ~15 min |
+
+Settings: **GPU T4 ×2**, **Internet on**, input **TartanAir** (`pandrii000/dasvo-tartanair-rgb-d-validation-split`).
+`SMOKE_TEST = True` first (a few steps, writes to `zoom_residual/smoke`, never read by the gate; works with the draft
+config). A stopped session resumes with `RESUME_FROM` (training continues from `last.pt`). Send `zoom_residual/summary.md`."""),
+    code(SETUP),
+    md("### Configuration"),
+    code('''import torch, shutil, glob, json, time, hashlib, yaml
+T0 = time.time()
+NB_VERSION = "2026-12-09a"   # the cells of this notebook; must match the repo's notebooks/16_zoom_residual.ipynb
+_repo_nb = "".join("".join(c["source"]) for c in json.load(open("notebooks/16_zoom_residual.ipynb"))["cells"])
+assert f'NB_VERSION = "{NB_VERSION}"' in _repo_nb, (
+    "These notebook cells are older (or newer) than the repo: File > Import Notebook > notebooks/16_zoom_residual.ipynb "
+    "from the pushed repo, then set TARTAN_IN / CANON_FROM / RESUME_FROM again")
+STOP_H = 11.0         # Kaggle cancels at 12 h and then keeps NO output: training stops cleanly before STOP_H
+SMOKE_TEST = True     # True = a few steps / groups in zoom_residual/smoke (never read by the gate)
+TARTAN_IN = "/kaggle/input/dasvo-tartanair-rgb-d-validation-split"   # adjust after attaching
+CANON_FROM = ""       # e.g. "/kaggle/input/<previous-output>/canonical": reuse prepared data
+SAVE_CANON = False    # copy the prepared data into the output (for CANON_FROM next time; ~GBs)
+RESUME_FROM = ""      # output root of an earlier session of THIS notebook
+RUN = {"tests": True, "parity": True, "data": True, "train": True, "val": True, "analyse": True}
+FROZEN_SHA = ""       # configs/zoom_residual_analysis.yaml (LF) once frozen (docs/ZOOM_RESIDUAL.md §11); "" = draft
+
+OUT = "/kaggle/working/zoom_residual"
+ROOT = f"{OUT}/smoke" if SMOKE_TEST else OUT
+LOGS = f"{OUT}/logs"
+RUNS = f"{ROOT}/runs"
+CANON = "/tmp/canonical"
+CONFIG = "configs/zoom_residual_analysis.yaml"
+TRAIN_CONFIG = "configs/train/zoom_residual_t4.yaml"
+NGPU = max(1, torch.cuda.device_count())
+for d in (OUT, ROOT, LOGS, RUNS):
+    os.makedirs(d, exist_ok=True)
+if RESUME_FROM:
+    assert os.path.exists(RESUME_FROM), f"RESUME_FROM not found: {RESUME_FROM}"
+    src = f"{RESUME_FROM}/zoom_residual" if os.path.exists(f"{RESUME_FROM}/zoom_residual") else RESUME_FROM
+    !cp -rn {src}/* {OUT}/
+ACFG = yaml.safe_load(open(CONFIG))
+sha = hashlib.sha256(open(CONFIG, "rb").read().replace(b"\\r\\n", b"\\n")).hexdigest()
+if not SMOKE_TEST:
+    assert ACFG.get("status") == "frozen" and FROZEN_SHA, "gate R0 needs the frozen analysis config (smoke test only now)"
+    assert sha == FROZEN_SHA, f"{CONFIG} SHA-256 {sha} is not the frozen {FROZEN_SHA}: a deviation must be logged first"
+STEPS = 20 if SMOKE_TEST else int(ACFG["r0"]["train_steps"])
+VAL_N = 12 if SMOKE_TEST else int(ACFG["r0"]["groups"])
+GROUPS = 2 if SMOKE_TEST else None
+print("config", sha[:12], ACFG.get("status"), "| GPUs:", NGPU, "| smoke:", SMOKE_TEST, "| steps", STEPS, "| val groups", VAL_N)
+
+class OutOfTime(Exception):
+    pass
+
+def hours():
+    return (time.time() - T0) / 3600
+
+def left_s():
+    return max(0.0, STOP_H * 3600 - (time.time() - T0))
+
+def sh(cmd, log, timed=True, quiet=False, env=None):
+    """Run a command, log its output, show the tail (quiet: only on failure), stop if it fails; timed: stopped at STOP_H."""
+    try:
+        with open(log, "w") as f:
+            p = subprocess.run([str(c) for c in cmd], stdout=f, stderr=subprocess.STDOUT, env=env,
+                               timeout=(left_s() + 1) if timed else None)
+    except subprocess.TimeoutExpired:
+        raise OutOfTime(f"stopped at the time budget ({hours():.2f} h): {log}")
+    if not quiet or p.returncode != 0:
+        print("\\n".join(open(log).read().splitlines()[-15:]))
+    hint = " = killed by the system, almost always out of RAM" if p.returncode == -9 else ""
+    assert p.returncode == 0, f"failed (exit {p.returncode}{hint}): see {log}"'''),
+    md("""### 0 · Checks
+`tests/test_zoom_residual.py` (CPU): exact zoom / wide geometry of the synthetic groups, GT alignment, the virtual view
+has less detail than the real one, deterministic seeded sampling and a scene-disjoint split, the zero-initialised head
+returns the wide depth bit-identically, the loss is scale-free and trains the head, training saves / resumes, the
+benchmark adapter is bit-identical to the released one with no zoomed photo and moves only the zoom's source frame,
+and gate R0's logic. The GPU parity check comes after the data (it needs validation groups)."""),
+    code('''if RUN["tests"]:
+    sh([sys.executable, "-m", "pytest", "-q", "tests/test_zoom_residual.py"], f"{LOGS}/pytest.log")'''),
+    md("""### 1 · Data: TartanAir + vKitti2 -> canonical format (skipped with `CANON_FROM`)
+The same preparation as `02_train` (scene-level train / validation split inside the training code, seeded)."""),
+    code('''if CANON_FROM:
+    !rm -rf {CANON} && ln -s {CANON_FROM} {CANON} && ls {CANON}
+elif RUN["data"]:
+    if not os.path.exists(f"{CANON}/tartanair/DONE"):
+        sh(["python", "scripts/prepare_tartanair.py", "--raw", TARTAN_IN, "--out", f"{CANON}/tartanair", "--stride", 2,
+            "--max-frames", 300], f"{LOGS}/prep_tartanair.log", quiet=True)
+        open(f"{CANON}/tartanair/DONE", "w").write("ok")
+    if not os.path.exists(f"{CANON}/vkitti2/DONE"):
+        RAW = "/tmp/vkitti2_raw"; os.makedirs(RAW, exist_ok=True)
+        URL = "https://download.europe.naverlabs.com/virtual_kitti_2.0.3"
+        SCENES = ["Scene01", "Scene02", "Scene06", "Scene18", "Scene20"]
+        pat = " ".join(f"'*{s}/clone/frames/rgb/Camera_0/*'" for s in SCENES)
+        !curl -sL {URL}/vkitti_2.0.3_textgt.tar.gz | tar -xz -C {RAW}
+        !curl -sL {URL}/vkitti_2.0.3_rgb.tar | tar -x -C {RAW} --wildcards {pat}
+        pat = pat.replace("/rgb/", "/depth/")
+        !curl -sL {URL}/vkitti_2.0.3_depth.tar | tar -x -C {RAW} --wildcards {pat}
+        sh(["python", "scripts/prepare_vkitti2.py", "--raw", RAW, "--out", f"{CANON}/vkitti2", "--scenes", *SCENES,
+            "--stride", 2], f"{LOGS}/prep_vkitti2.log", quiet=True)
+        shutil.rmtree(RAW, ignore_errors=True)
+        open(f"{CANON}/vkitti2/DONE", "w").write("ok")
+    if SAVE_CANON:
+        !cp -r {CANON} /kaggle/working/canonical
+!du -sh {CANON}/* 2>/dev/null; find {CANON} -name cameras.json | wc -l'''),
+    md("""### 0b · Zero-head parity on the GPU (released weights)
+The untrained head must leave the wide depth bit-identical on real validation groups (`parity`)."""),
+    code('''if RUN["parity"]:
+    sh(["python", "scripts/zoom_residual_eval.py", "parity", "--train-config", TRAIN_CONFIG, "--n", 4 if SMOKE_TEST else 16],
+       f"{LOGS}/parity.log")'''),
+    md("""### 2 · Training: `real` (GPU 0) and `virtual` (GPU 1) in parallel
+Same config, seed, group sequence and number of steps; only the zoom view's pixels differ. Each process stops cleanly
+before `STOP_H` (checkpoint + `head.pt`, status "budget"); rerunning with `RESUME_FROM` continues from `last.pt`."""),
+    code('''ARMS = ["real", "virtual"]
+
+def status(arm):
+    try:
+        return json.load(open(f"{RUNS}/zoom_residual_{arm}_s0/status.json"))
+    except Exception:
+        return {}
+
+if RUN["train"]:
+    todo = [a for a in ARMS if not (status(a).get("status") == "done" and status(a).get("steps") == STEPS)]
+    budget = max(0.05, (left_s() - 1800) / 3600)          # keep 30 min for validation + analysis + saving
+    procs = []
+    for g, arm in enumerate(todo):
+        env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(g % NGPU))
+        cmd = ["python", "scripts/zoom_residual_train.py", "--config", TRAIN_CONFIG, "--arm", arm, "--out-dir", RUNS,
+               "--steps", STEPS, "--budget-h", f"{budget:.3f}", "--workers", 2,
+               *(["--groups-per-step", GROUPS] if GROUPS else [])]
+        if NGPU == 1 and procs:                            # one GPU: run the arms one after the other
+            procs[-1][1].wait()
+        log = open(f"{LOGS}/train_{arm}{'_smoke' if SMOKE_TEST else ''}.log", "a")
+        procs.append((arm, subprocess.Popen([str(c) for c in cmd], stdout=log, stderr=subprocess.STDOUT, env=env)))
+        print(f"[GPU {g % NGPU}] training {arm}: {STEPS} steps, budget {budget:.2f} h", flush=True)
+    for arm, p in procs:
+        rc = p.wait()
+        print(arm, "exit", rc, status(arm))
+        print("".join(open(f"{LOGS}/train_{arm}{'_smoke' if SMOKE_TEST else ''}.log").readlines()[-5:]))
+for arm in ARMS:
+    lg = f"{RUNS}/zoom_residual_{arm}_s0/log.jsonl"
+    if os.path.exists(lg):
+        recs = [json.loads(l) for l in open(lg) if '"s_per_step"' in l]
+        if recs:
+            r = recs[-1]
+            print(f"{arm}: step {r['step']}, {r['s_per_step']:.2f} s/step -> {ACFG['r0']['train_steps'] * r['s_per_step'] / 3600:.2f} h"
+                  f" for the gate's {ACFG['r0']['train_steps']} steps | loss {r['loss']:.4f} (wide {r['l1_wide'] + r['grad_wide']:.4f})")'''),
+    md("""### 3 · Gate R0 (pre-registered, `configs/zoom_residual_analysis.yaml`)
+R0a: real head / wide, fine-structure (log-depth gradient) error, CI upper bound <= 0.95. R0b: real / virtual control
+< 1 (CI). R0c: real < virtual < wide (point estimates). R0d: log-depth L1 non-inferior (+0.005). Both arms must have
+the same steps (else INVALID). **Anything but PASS stops #7** (docs/ZOOM_RESIDUAL.md §6)."""),
+    code('''from IPython.display import Markdown, display
+done = all(status(a).get("status") == "done" and status(a).get("steps") == STEPS for a in ARMS)
+if not done:
+    print("R0 NOT DECIDED: training unfinished", {a: status(a) for a in ARMS}, "- Save Version, then RESUME_FROM and Run All")
+else:
+    if RUN["val"] and not os.path.exists(f"{ROOT}/val_rows.jsonl"):
+        sh(["python", "scripts/zoom_residual_eval.py", "val", "--train-config", TRAIN_CONFIG,
+            "--real", f"{RUNS}/zoom_residual_real_s0", "--virtual", f"{RUNS}/zoom_residual_virtual_s0",
+            "--n", VAL_N, "--out", ROOT], f"{LOGS}/val.log", env=dict(os.environ, CUDA_VISIBLE_DEVICES="0"))
+    if RUN["analyse"]:
+        sh(["python", "scripts/zoom_residual_eval.py", "analyse", "--rows", f"{ROOT}/val_rows.jsonl", "--out", ROOT],
+           f"{LOGS}/analyse.log", timed=False, quiet=True)
+        display(Markdown(open(f"{ROOT}/summary.md").read()))
+        print("gates:", json.load(open(f"{ROOT}/gates.json")), "| SMOKE TEST (not the gate)" if SMOKE_TEST else "")
+print(f"session {hours():.2f} h")'''),
+    md("""### Save
+The whole `zoom_residual/` folder is this version's output (also as `zoom_residual_results.zip`, without `last.pt`).
+At the end: copy `zoom_residual/{summary.md, gates.json, r0_analysis.json, val_meta.json, val_rows.jsonl}` and the two
+`runs/*/{head.pt, log.jsonl, status.json}` into `experiments/results/zoom_residual/` and `reports/figures/zoom_residual/r0_da3-small/`."""),
+    code('''!cd /kaggle/working && rm -f zoom_residual_results.zip && zip -qr zoom_residual_results.zip zoom_residual -x '*/last.pt' && ls -la zoom_residual_results.zip'''),
+]
+NOTEBOOKS["16_zoom_residual"] = ZOOM_RESIDUAL_NOTEBOOK
 
 
 def main():

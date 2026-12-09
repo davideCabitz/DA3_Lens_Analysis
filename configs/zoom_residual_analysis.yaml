@@ -1,0 +1,45 @@
+# Pre-registered analysis plan, enhancement #7 "zoom_residual" (docs/ZOOM_RESIDUAL.md).
+# STATUS: DRAFT. To be frozen (SHA-256 in docs/ZOOM_RESIDUAL.md §11) after #6's gate P0 is decided and before any
+# zoom_residual run; after that, do NOT edit: every deviation goes to docs/ZOOM_RESIDUAL.md §11.
+#
+# Why (docs/ZOOM_RESIDUAL.md §1): #5's frozen second pass had no extra detail on the zoomed pixels (1.005), and #6
+# tests a training-free transfer of it. #7 trains a small head to read the zoomed pixels into the wide depth as a
+# bounded log-depth residual. Gate R0 tests it cheaply on synthetic held-out scenes against its token-matched
+# virtual-zoom control; anything but PASS stops #7 before any benchmark run.
+status: draft
+version: 1
+
+ci_level: 0.95
+bootstrap:
+  n: 4000
+  seed: 0
+  unit: scene                      # cluster bootstrap over validation scenes, stratified by source, paired across arms
+
+model: da3-small
+train_config: configs/train/zoom_residual_t4.yaml
+
+# ---- gate R0: synthetic held-out scenes (TartanAir + vKitti2 validation scenes, never trained on)
+r0:
+  groups: 300                      # validation groups 0..299 (val.seed of the train config), same for every arm
+  train_steps: 4000                # both arms, same seed and group sequence (training config otherwise)
+  arms:
+    test: real                     # head trained on real zoom pixels, run on real zoom pixels
+    control: virtual               # head trained on virtual zoom views (from the wide image), run on virtual views
+    reference: wide                # delta = 0: the frozen wide depth read on the zoom grid (= released)
+  descriptive: [real_on_virtual, virtual_on_real]   # cross inputs: does the real head use the extra pixels?
+  same_steps: true                 # both arms must have trained the same number of steps, else R0 = INVALID
+  metrics:
+    fine: grad                     # multi-scale L1 of the log-depth gradient error on the zoom grid (scale-aligned)
+    abs: l1                        # L1 of the log-depth error (scale-aligned to the wide depth by the GT median ratio)
+  gates:
+    a: {test: real, reference: wide, metric: grad, stat: ratio, rule: ratio_at_most, threshold: 0.95}
+    b: {test: real, reference: virtual, metric: grad, stat: ratio, rule: below, threshold: 1.0}
+    c: {order: "real < virtual < wide (point estimates of grad)"}
+    d: {test: real, reference: wide, metric: l1, stat: diff, rule: at_most, margin: 0.005}
+    decision: "PASS iff a PASS, b PASS, c holds, d PASS"
+
+# ---- R1 (only after R0 PASS; outline, frozen with this file): #5's +zoom protocol, ETH3D + HiRoom, DA3-Small,
+# arms zr_gtcam vs zr_gtcam_virtual vs level 1, #5's roi_fine at GT resolution; the same a-d rules.
+r1:
+  datasets: [eth3d, hiroom]
+  arms: {test: zr_gtcam, control: zr_gtcam_virtual, reference: level1}

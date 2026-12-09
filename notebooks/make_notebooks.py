@@ -3464,14 +3464,14 @@ config). A stopped session resumes with `RESUME_FROM` (training continues from `
     md("### Configuration"),
     code('''import torch, shutil, glob, json, time, hashlib, yaml
 T0 = time.time()
-NB_VERSION = "2026-12-09a"   # the cells of this notebook; must match the repo's notebooks/16_zoom_residual.ipynb
+NB_VERSION = "2026-12-09b"   # the cells of this notebook; must match the repo's notebooks/16_zoom_residual.ipynb
 _repo_nb = "".join("".join(c["source"]) for c in json.load(open("notebooks/16_zoom_residual.ipynb"))["cells"])
 assert f'NB_VERSION = "{NB_VERSION}"' in _repo_nb, (
     "These notebook cells are older (or newer) than the repo: File > Import Notebook > notebooks/16_zoom_residual.ipynb "
     "from the pushed repo, then set TARTAN_IN / CANON_FROM / RESUME_FROM again")
 STOP_H = 11.0         # Kaggle cancels at 12 h and then keeps NO output: training stops cleanly before STOP_H
 SMOKE_TEST = True     # True = a few steps / groups in zoom_residual/smoke (never read by the gate)
-TARTAN_IN = "/kaggle/input/dasvo-tartanair-rgb-d-validation-split"   # adjust after attaching
+TARTAN_IN = "/kaggle/input/dasvo-tartanair-rgb-d-validation-split"   # found automatically under /kaggle/input if wrong
 CANON_FROM = ""       # e.g. "/kaggle/input/<previous-output>/canonical": reuse prepared data
 SAVE_CANON = False    # copy the prepared data into the output (for CANON_FROM next time; ~GBs)
 RESUME_FROM = ""      # output root of an earlier session of THIS notebook
@@ -3537,8 +3537,16 @@ The same preparation as `02_train` (scene-level train / validation split inside 
     !rm -rf {CANON} && ln -s {CANON_FROM} {CANON} && ls {CANON}
 elif RUN["data"]:
     if not os.path.exists(f"{CANON}/tartanair/DONE"):
+        if not glob.glob(f"{TARTAN_IN}/**/pose_left.txt", recursive=True):
+            hits = sorted(glob.glob("/kaggle/input/**/pose_left.txt", recursive=True))
+            assert hits, ("no TartanAir trajectory (pose_left.txt) under /kaggle/input: attach the dataset "
+                          "'dasvo-tartanair-rgb-d-validation-split' (Add Input) and run again")
+            TARTAN_IN = os.path.commonpath([os.path.dirname(h) for h in hits])
+            if os.path.exists(f"{TARTAN_IN}/pose_left.txt"):     # one trajectory: its parent (scene names need a level)
+                TARTAN_IN = os.path.dirname(TARTAN_IN)
+            print(f"TARTAN_IN not found or empty -> using {TARTAN_IN} ({len(hits)} trajectories under /kaggle/input)")
         sh(["python", "scripts/prepare_tartanair.py", "--raw", TARTAN_IN, "--out", f"{CANON}/tartanair", "--stride", 2,
-            "--max-frames", 300], f"{LOGS}/prep_tartanair.log", quiet=True)
+            "--max-frames", 300], f"{LOGS}/prep_tartanair.log")
         open(f"{CANON}/tartanair/DONE", "w").write("ok")
     if not os.path.exists(f"{CANON}/vkitti2/DONE"):
         RAW = "/tmp/vkitti2_raw"; os.makedirs(RAW, exist_ok=True)
@@ -3550,7 +3558,7 @@ elif RUN["data"]:
         pat = pat.replace("/rgb/", "/depth/")
         !curl -sL {URL}/vkitti_2.0.3_depth.tar | tar -x -C {RAW} --wildcards {pat}
         sh(["python", "scripts/prepare_vkitti2.py", "--raw", RAW, "--out", f"{CANON}/vkitti2", "--scenes", *SCENES,
-            "--stride", 2], f"{LOGS}/prep_vkitti2.log", quiet=True)
+            "--stride", 2], f"{LOGS}/prep_vkitti2.log")
         shutil.rmtree(RAW, ignore_errors=True)
         open(f"{CANON}/vkitti2/DONE", "w").write("ok")
     if SAVE_CANON:

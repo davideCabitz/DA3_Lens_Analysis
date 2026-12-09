@@ -49,8 +49,12 @@ def main():
     ap.add_argument("--max-side", type=int, default=640)
     args = ap.parse_args()
     raw = Path(args.raw)
+    if not raw.exists():
+        raise SystemExit(f"--raw {raw} does not exist (dataset not attached, or a different input path)")
     trajs = find_trajectories(raw)
     print(f"found {len(trajs)} trajectories")
+    if not trajs:
+        raise SystemExit(f"no trajectory (image_left/ + depth_left/ + pose_left.txt) under {raw}")
     total = 0
     for traj in trajs:
         env = env_name(traj, raw)
@@ -80,6 +84,8 @@ def main():
             total += n
             print(f"{name}: {n} frames")
     print("total frames:", total)
+    if total == 0:
+        raise SystemExit("no frame written (depth files missing?)")
 
 
 if __name__ == "__main__":

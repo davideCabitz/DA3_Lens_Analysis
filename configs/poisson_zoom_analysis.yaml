@@ -1,0 +1,72 @@
+# Pre-registered analysis plan, enhancement #6 "poisson_zoom" (docs/POISSON_ZOOM.md).
+# STATUS: FROZEN on 2026-12-09, before any poisson_zoom run (SHA-256 in docs/POISSON_ZOOM.md §11). Do NOT edit;
+# every deviation goes to docs/POISSON_ZOOM.md §11.
+#
+# Why (docs/POISSON_ZOOM.md §1): #5's replacement of a frame's depth by the nested level-2 depth lost fine structure,
+# 60% of the extra error at the level-2 / level-1 borders. #6 transfers only the level-2 depth differences with a
+# screened Poisson solve, level 1 fixed on the boundary. #5's diagnostic also bounds the gain near zero (the level-2
+# pass has no extra detail on its own pixels: 1.005 [0.958, 1.063]), so gate P0 tests it cheaply on #5's stored
+# setting first and stops #6 unless it passes.
+status: frozen
+version: 1
+
+ci_level: 0.95
+bootstrap:
+  n: 4000
+  seed: 0
+  unit: scene                      # cluster bootstrap, paired across arms, stratified by dataset (as #5)
+
+# ---- protocol: #5's "+zoom" protocol and its frozen plans (protocol v2), unchanged
+protocol:
+  input: "zoomnest:+zoom"
+  plans: zoomnest                  # plan_<dataset>.json of #5's output (regenerated deterministically if missing)
+  datasets_p0: [eth3d, hiroom]     # #5's Z1 datasets (dense or laser GT depth at full resolution)
+  model_p0: da3-small
+
+# ---- method constants (docs/POISSON_ZOOM.md §3)
+method:
+  level12: zoomnest                # level 1, ROIs, level-2 views and nesting: #5's frozen method block, unchanged
+  domain: depth                    # guidance = differences of the nested level-2 depth (level-1 units)
+  cameras: exact                   # level-2 views read through their exact virtual cameras (DA3's focal unused)
+  lam_primary: 0.01                # screened-Poisson weight towards level 1 (per fine pixel, depth^2 units)
+  lam_descriptive: [0.0, 0.1]      # the mission's ablation; never selected after the fact
+  tau: 0.05                        # occlusion edge: |dz| > 0.05 * min(z) between neighbouring fine pixels -> level-1
+  seams: level1                    # edges between two level-2 views take the level-1 difference
+  max_upsample: 4                  # fine grid = export grid x min(round(f_level2 / f_frame), 4)
+  max_unknowns: 1500000
+  solver: {direct_max: 300000, cg_rtol: 1.0e-10}
+  virtual_control:                 # token-matched: the same level-2 views, rendered from degraded photos
+    downsample: area               # to the photo's level-1 size / its zoom factor (= the wide frames' angular res.)
+    upsample: bicubic              # back to its full size
+
+arms:
+  p0_test: pz_gtcam                # level 1 with GT cameras (#5's headroom setting), real level-2 pixels
+  p0_control: pz_gtcam_virtual     # the same with the virtual-zoom control
+  reference: level1                # the frames' level-1 depth in the same run (= released, #5 diagnostic)
+  descriptive: [replace, poisson_nested]   # #5's replacement rule (reproduces Z1's arm), nested level-2 cameras
+
+metrics:
+  fine: roi_fine                   # #5's log-depth gradient error in the plan's footprints at GT resolution
+  absrel: roi_absrel
+  pairs: replaced                  # (region, frame) pairs whose frame has its own level-2 views (where #6 acts);
+                                   # the Z1-comparable all-pairs value is descriptive
+
+gates:
+  P0:                              # headroom + control, DA3-Small, ETH3D + HiRoom; anything but PASS => #6 stops
+    a: {test: poisson_real, reference: level1, metric: roi_fine, stat: ratio, rule: ratio_at_most, threshold: 0.95}
+    b: {test: poisson_real, reference: poisson_virtual, metric: roi_fine, stat: ratio, rule: below, threshold: 1.0}
+    c: {order: "poisson_real < poisson_virtual < level1 (point estimates of roi_fine)"}
+    d: {test: poisson_real, reference: level1, metric: roi_absrel, stat: diff, rule: at_most, margin: 0.005}
+    decision: "PASS iff a PASS, b PASS, c holds, d PASS"
+    expectation: "FAIL or INCONCLUSIVE: #5's own-grid ratio 1.005 [0.958, 1.063] bounds a perfect transfer near 1.0"
+  P1:                              # only after P0 PASS; written (and frozen) before it runs, docs/POISSON_ZOOM.md §7
+    status: not_specified
+  construction:
+    no_zoom_bit_identical: true    # every arm, tests + parity on the GPU
+    level1_identical_real_virtual: true
+    cameras_identical_to_base_arm: true   # pose AUC unchanged by construction
+
+descriptive:
+  - lambda 0 and 0.1; nested cameras; per dataset; per zoom (2x, 5x)
+  - Z1-comparable ratio over all pairs; reproduction of #5's Z1 values (released, zoomnest_gtcam) per scene
+  - solver: unknowns, fine-grid factor, method, iterations, residual; edge shares (level 2 / occlusion / seam)

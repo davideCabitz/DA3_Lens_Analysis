@@ -93,6 +93,12 @@ class ZoomNestAPI(OursAsOfficialAPI):
         r["meta"]["zoom_id"] = np.asarray([z["id"] for z in zoomed], np.int32)
         return r
 
+    # -- the pixels the level-2 views are rendered from (hook; ZoomNest: the photos themselves)
+    def level2_photos(self, photos, zooms, hw1):
+        """Images the level-2 views are rendered from, one per photo at its full size. ZoomNest: the photos.
+        A subclass may degrade them (enhancement #6's virtual-zoom control); level 1 never sees this."""
+        return photos
+
     # -- the pipeline on any photo list (zooms: per-photo focal ratio to the dominant lens)
     @torch.no_grad()
     def run_photos(self, photos, zooms, n_export: int, ref_view_strategy: str = "first", gt=None) -> dict:
@@ -144,6 +150,7 @@ class ZoomNestAPI(OursAsOfficialAPI):
         f_ref = float(np.median([0.5 * (K1[i, 0, 0] + K1[i, 1, 1]) for i in normal_idx]))
         side, tok_tile = int(spec.res), (int(spec.res) // 14) ** 2
         l2, t2, views_meta = [], 0, []
+        src_l2 = None                       # level2_photos(), built once on the first level-2 pass
         for ri, roi in enumerate(rois):
             f2 = spec.eff_lam * roi.zoom * f_ref
             override = None
@@ -164,7 +171,9 @@ class ZoomNestAPI(OursAsOfficialAPI):
             t2 += len(views) * tok_tile
             if not spec.level2:
                 continue
-            imgs2 = render_level2(views, photos, K_full)
+            if src_l2 is None:
+                src_l2 = self.level2_photos(photos, zooms, hw1)
+            imgs2 = render_level2(views, src_l2, K_full)
             valid2 = [source_valid(v, K_full[v.src], hw_full[v.src]) for v in views]
             if spec.arm == "zoomnest_mono":
                 outs = [forward_views(self.model, imgs2[k:k + 1], self.device, **kw) for k in range(len(views))]

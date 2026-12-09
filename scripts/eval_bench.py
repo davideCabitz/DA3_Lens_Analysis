@@ -42,6 +42,11 @@ Enhancement hooks:
   added inside the adapter) and one arm, e.g. "arm=zoomnest,plan=/kaggle/working/zoomnest/plan_eth3d.json"
   (da3.enhancements.zoomnest, docs/ZOOMNEST.md). Unposed modes only; protocol input "zoomnest:+zoom"
   (arm released_1x: the paper protocol, no input tag). Pass the same --zoomnest with --eval-only.
+* `--poisson-zoom SPEC`: enhancement #6, poisson_zoom: #5's "+zoom" protocol and level-1 / level-2 passes, the
+  frames' depth fused by a screened Poisson solve of the level-2 depth differences, e.g.
+  "arm=pz_gtcam,plan=/kaggle/working/poisson_zoom/plans/plan_hiroom.json" (export=level1: the meta file carries what
+  the post-hoc gate P0 fuses; da3.enhancements.poisson_zoom, docs/POISSON_ZOOM.md). Unposed modes only; protocol
+  input "zoomnest:+zoom". Pass the same --poisson-zoom with --eval-only.
 """
 
 from __future__ import annotations
@@ -139,6 +144,7 @@ def main():
     ap.add_argument("--foveated", default="", help="enhancement #2 spec, e.g. 'fraction=0.25,context_res=252'")
     ap.add_argument("--lens", default="", help="enhancement #4 spec, e.g. 'arm=canon_self,zoom=2,fraction=0.3'")
     ap.add_argument("--zoomnest", default="", help="enhancement #5 spec, e.g. 'arm=zoomnest,plan=plan_eth3d.json'")
+    ap.add_argument("--poisson-zoom", default="", help="enhancement #6 spec, e.g. 'arm=pz_gtcam,plan=plan_hiroom.json'")
     ap.add_argument("--adapter", default=None,
                     help="LoRA adapter (scripts/train_lora.py) on the released --weights; setting 'official+LoRA'")
     ap.add_argument("--notes", default="")
@@ -177,6 +183,23 @@ def main():
         if not any(item.strip().startswith("res=") for item in args.zoomnest.split(",")):
             zn_spec = _replace(zn_spec, res=args.process_res)
 
+    pz_spec = None
+    if args.poisson_zoom:
+        if (args.zoomnest or args.lens or args.foveated or args.dump_audit or args.meter or args.adapter
+                or args.engine != "ours"):
+            ap.error("--poisson-zoom needs --engine ours and cannot be combined with other enhancement hooks")
+        if "recon_posed" in args.modes:
+            ap.error("--poisson-zoom: the +zoom protocol is unposed only (modes pose, recon_unposed)")
+        from dataclasses import replace as _replace
+
+        from da3.enhancements.poisson_zoom import PoissonZoomSpec
+
+        pz_spec = PoissonZoomSpec.parse(args.poisson_zoom)
+        if pz_spec.plan:
+            pz_spec = _replace(pz_spec, plan=str(Path(pz_spec.plan).resolve()))
+        if not any(item.strip().startswith("res=") for item in args.poisson_zoom.split(",")):
+            pz_spec = _replace(pz_spec, res=args.process_res)
+
     from da3.eval.harness import prepare_workspace
 
     work_root = prepare_workspace(args.work_root, args.bench_root)
@@ -214,7 +237,12 @@ def main():
             from da3.enhancements.self_audit import AuditDumper
 
             dumper = AuditDumper(ray_solver=official_ray_solver, repass=not args.no_repass)
-        if zn_spec is not None:
+        if pz_spec is not None:
+            from da3.enhancements.poisson_zoom import PoissonZoomAPI
+
+            api = PoissonZoomAPI(model, args.device, spec=pz_spec, use_ray_pose=args.use_ray_pose,
+                                 skip_existing=args.skip_existing)
+        elif zn_spec is not None:
             from da3.enhancements.zoomnest.adapter import ZoomNestAPI
 
             api = ZoomNestAPI(model, args.device, spec=zn_spec, use_ray_pose=args.use_ray_pose,
@@ -276,7 +304,8 @@ def main():
         "scenes": scenes or "all", "use_ray_pose": args.use_ray_pose,
         "process_res": args.process_res, "foveated": args.foveated or None,
         "lens": None if lens_spec is None else lens_spec.to_text(),
-        "zoomnest": None if zn_spec is None else zn_spec.to_text(), "efficiency": efficiency,
+        "zoomnest": None if zn_spec is None else zn_spec.to_text(),
+        "poisson_zoom": None if pz_spec is None else pz_spec.to_text(), "efficiency": efficiency,
         "means": {k: v.get("mean") for k, v in metrics.items()},
         "per_scene": metrics, "metric_crosscheck_ours_vs_harness": cc,
         "time_inference_s": t_inf, "time_total_s": t_all,
@@ -301,8 +330,10 @@ def main():
         run_notes.append(f"lens: {lens_spec.to_text()}")
     if zn_spec is not None:
         run_notes.append(f"zoomnest: {zn_spec.to_text()}")
+    if pz_spec is not None:
+        run_notes.append(f"poisson_zoom: {pz_spec.to_text()}")
     proto_input = lens_spec.protocol_input if lens_spec is not None else (
-        zn_spec.protocol_input if zn_spec is not None else None)
+        zn_spec.protocol_input if zn_spec is not None else (pz_spec.protocol_input if pz_spec is not None else None))
     record = make_record(
         enhancement=args.enhancement, variant=variant, tag=args.tag, setting=setting, weights=args.weights,
         protocol=protocol(args.datasets, scenes or "all", args.max_frames, args.modes, "first",

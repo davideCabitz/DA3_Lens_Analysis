@@ -62,7 +62,11 @@ Give each a short folder name (`face`, `shell`, …).
 
 **Far ring → folder `far/`:**
 - About **20 photos at 1×** from far away. The whole fountain is in the frame with ~20% margin (it fills about half to
-  two thirds of the frame width).
+  two thirds of the frame width: about 1.05–1.4 × the fountain's width from its centre). Not much farther either:
+  COLMAP must still place every photo (V1), and the 5× photos lose detail too.
+- **Every training photo is taken from this ring**, the zoomed ones included. Only the reference photos are close.
+  A 1× photo from close would already see the detail (Fountain_Zoom's problem, §1).
+- Hold the phone horizontally (landscape) for every photo.
 - One photo every ~10–15° along the reachable arc, camera level, same height.
 - At least 10 photos: the hold-out rule takes 2 of them.
 
@@ -75,14 +79,22 @@ Give each a short folder name (`face`, `shell`, …).
   3. **5×** centred on the detail.
 
   Tap the detail to focus and hold still for the 5×. If unsure, take two 5× photos and keep the sharper one.
+  Never walk closer for the 2× / 5×: the virtual views (§5) need the zoomed photo and its 1× to share the standing
+  point.
+- After the first spot, open a 5× photo in Photos and swipe up: it should name the telephoto camera (120 mm). If it
+  names the main camera, the light was too low and the phone made a crop (V5).
 - At least 3 photos per detail and zoomed lens (the hold-out needs 3); 4–5 is better.
 
 **Reference → folder `reference/<detail>/`:**
-- 8–12 photos at **1×** from **1–2 m**, as close as allowed and never touching.
+- 8–12 photos at **1×**, closer than **D ÷ 6**, where D is the distance from the ladder spots to the detail (e.g.
+  1.3 m at D = 8 m). As close as allowed, never touching.
 - They follow an arc of about 60° around the detail, overlap by at least 70%, and the detail fills most of the frame.
-- Add 2 photos from about 3 m: they link the reference to the zoomed photos.
+- Add 2 photos from about twice that distance: they link the reference to the zoomed photos. V2 uses the median over
+  the reference photos, so these two do not break it.
 - No arm ever uses these photos: they are the pseudo ground truth (§6). To pass check V2 (§7), a reference pixel must be
-  at most 0.6× a 5× pixel at the detail. With 2400 px working copies, that means closer than about 3 m.
+  at most 0.6× a 5× pixel at the detail. With 2400 px reference copies and 1600 px zoomed copies, that means closer
+  than 0.18 D; D ÷ 6 leaves a margin. (Corrected 2026-12-05, before the capture: the earlier "about 3 m" held only for
+  D ≈ 17 m. Capture guidance only; rule V2 is unchanged.)
 
 **Budget:**
 - About 110–130 photos in all.

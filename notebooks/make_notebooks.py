@@ -1,5 +1,5 @@
 """Generate the thin Kaggle notebooks (00_setup ... 04_demo_export, 05_self_audit, 06_foveated, 07_lora (+ _colab),
-09_compare_all, 10_lens, 11_zoomnest, 12_zoom_gs, 13_zoom_mvs) from the cell lists below.
+09_compare_all, 10_lens, 11_zoomnest, 12_zoom_gs, 13_zoom_mvs, 14_far_zoom, 15_poisson_zoom) from the cell lists below.
 
 All logic lives in src/ and scripts/; notebooks only clone the repo, install pinned deps, attach
 inputs and call scripts. Re-run `python notebooks/make_notebooks.py` after editing this file.
@@ -3164,6 +3164,274 @@ else:
 !du -sh /kaggle/working/far_zoom'''),
 ]
 NOTEBOOKS["14_far_zoom"] = FAR_ZOOM_NOTEBOOK
+
+
+# ----------------------------------------------------------------------------- 15_poisson_zoom (enhancement #6)
+# Gate P0 only (docs/POISSON_ZOOM.md §6): #5's level-1 / level-2 passes again (deterministic, the Z1 setting) with the
+# meta files KEPT, plus the virtual-zoom control; the Poisson fusion runs post hoc on the CPU. Anything but P0 PASS
+# stops #6; P1 (DTU, Demo 3c, DA3's own cameras) is written and frozen only after a PASS.
+POISSON_ZOOM_NOTEBOOK = [
+    md("""# 15 · Enhancement 6: poisson_zoom, gradient-domain transfer of the zoomed detail (gate P0)
+Training-free, on the **released** weights (setting **[official]**). Plan, hypotheses, gates: `docs/POISSON_ZOOM.md` ·
+constants (**frozen** 2026-12-09): `configs/poisson_zoom_analysis.yaml`.
+
+**Idea.** #5 (ZoomNest) replaced a frame's depth by a second, zoomed DA3 pass and lost fine structure, 60% of the extra
+error at the level-2 / level-1 borders. #6 keeps both passes and transfers only the level-2 depth *differences* into
+the frame with a screened Poisson solve, level 1 fixed on the boundary: no border step can appear.
+
+**What to expect.** #5's diagnostic measured that the level-2 pass has no extra detail on its own pixels
+(1.005 [0.958, 1.063]); a perfect gradient transfer is bounded by that, so P0 is expected to FAIL or be INCONCLUSIVE.
+It is run because it is cheap (~2 h) and closes the "it was only the border" explanation with a number.
+
+| Part | What | Time (2× T4) |
+|---|---|---|
+| 0 · checks | unit tests (CPU) + construction checks on the GPU (`parity`) | ~10 min |
+| 1 · data + plans | DA3-BENCH ETH3D / HiRoom; #5's frozen +zoom plans (from `ZN_FROM`, else regenerated, deterministic) | ~30 min |
+| 2 · P0 runs | `pz_gtcam` (real level-2 pixels) and `pz_gtcam_virtual` (control) on ETH3D + HiRoom, one GPU each; meta kept, then `views` (Poisson λ = 0.01 / 0 / 0.1, #5's rule, level 1) on the CPU | ~1.5 h |
+| 3 · gate P0 | `analyse`: P0a-d, tables, `summary.md` | ~1 min |
+
+Settings: **GPU T4 ×2** (one works), **Internet on**; ETH3D needs ~25 GB of `/tmp`. Attach #5's output (the 11_zoomnest
+version with Z1) and set `ZN_FROM` to its `zoomnest` folder: its frozen plans are used and Z1's values are reproduced
+as a check. A stopped session resumes with `RESUME_FROM` (finished runs are skipped). Send `poisson_zoom/summary.md`."""),
+    code(SETUP),
+    code(OFFICIAL),
+    code(RECON_CHECK.replace("__PATH__", "/kaggle/working/open3d_check.json")),
+    code('''NEED_RECON = False   # gate P0 scores ROI depth only (no TSDF); P1 will need the Python 3.12 side environment'''),
+    code(SCORING_ENV.replace("__FULL_MODES__", "pose recon_unposed").replace("if not RECON:", "if not RECON and NEED_RECON:")),
+    md("### Configuration"),
+    code('''import torch, shutil, glob, json, time, hashlib, threading
+T0 = time.time()
+NB_VERSION = "2026-12-09"   # the cells of this notebook; must match the repo's notebooks/15_poisson_zoom.ipynb
+_repo_nb = "".join("".join(c["source"]) for c in json.load(open("notebooks/15_poisson_zoom.ipynb"))["cells"])
+assert f'NB_VERSION = "{NB_VERSION}"' in _repo_nb, (
+    "These notebook cells are older (or newer) than the repo: File > Import Notebook > notebooks/15_poisson_zoom.ipynb "
+    "from the pushed repo, then set ZN_FROM / RESUME_FROM / STOP_H again")
+STOP_H = 11.0         # Kaggle cancels a session at 12 h (or when the GPU quota ends) and then keeps NO output. Past STOP_H
+                      # nothing new starts and a running step is stopped, so the save cell always runs
+SMOKE_TEST = False    # True = first scene of each dataset, in poisson_zoom/smoke (never read by the gate)
+MODEL = "da3-small"
+DATASETS = ["eth3d", "hiroom"]            # #5's Z1 datasets (GT depth at full resolution)
+ARMS = ["pz_gtcam", "pz_gtcam_virtual"]   # real level-2 pixels / the token-matched virtual-zoom control
+ZN_FROM = ""          # #5's output folder (Add Input > Your Work > "Copy path"), e.g. "/kaggle/input/<name>/zoomnest"
+RESUME_FROM = ""      # output root of an earlier session of THIS notebook
+RUN = {"tests": True, "parity": True, "data": True, "plans": True, "p0": True, "analyse": True}
+KEEP_EXPORTS = False  # harness exports (incl. the meta files) are deleted once their views are written
+FROZEN_SHA = "71caf8474836884484c47a78ed1ada5cd94501acd03568763ac57fea6125d4d0"   # configs/poisson_zoom_analysis.yaml (LF), docs/POISSON_ZOOM.md §11
+
+OUT = "/kaggle/working/poisson_zoom"
+ROOT = f"{OUT}/smoke" if SMOKE_TEST else OUT          # views / summary of this run
+LOGS = f"{OUT}/logs"
+MAX_SCENES = 1 if SMOKE_TEST else 0
+WORK = "/tmp/pz_work"
+BENCH = "/tmp/da3bench"
+ZIPS = "/tmp/zips"
+CONFIG = "configs/poisson_zoom_analysis.yaml"
+NGPU = max(1, torch.cuda.device_count())
+for d in (OUT, ROOT, LOGS, f"{OUT}/plans", f"{OUT}/z1", ZIPS):
+    os.makedirs(d, exist_ok=True)
+if RESUME_FROM:
+    assert os.path.exists(RESUME_FROM), f"RESUME_FROM not found: {RESUME_FROM}"
+    src = f"{RESUME_FROM}/poisson_zoom" if os.path.exists(f"{RESUME_FROM}/poisson_zoom") else RESUME_FROM
+    !cp -rn {src}/* {OUT}/
+sha = hashlib.sha256(open(CONFIG, "rb").read().replace(b"\\r\\n", b"\\n")).hexdigest()
+assert sha == FROZEN_SHA, f"{CONFIG} SHA-256 {sha} is not the frozen {FROZEN_SHA}: a deviation must be logged first"
+print("config SHA-256:", sha[:12], "(frozen) | GPUs:", NGPU, "| smoke test:", SMOKE_TEST, "| time budget", STOP_H, "h")
+
+def is_done(path):
+    try:
+        json.load(open(path)); return True
+    except Exception:
+        return False
+
+class OutOfTime(Exception):
+    pass
+
+def hours():
+    return (time.time() - T0) / 3600
+
+def left_s():
+    return max(0.0, STOP_H * 3600 - (time.time() - T0))
+
+def sh(cmd, log, timed=True, quiet=False):
+    """Run a command, log its output, show the tail (quiet: only on failure), stop if it fails; timed: stopped at STOP_H."""
+    try:
+        with open(log, "w") as f:
+            p = subprocess.run([str(c) for c in cmd], stdout=f, stderr=subprocess.STDOUT,
+                               timeout=(left_s() + 1) if timed else None)
+    except subprocess.TimeoutExpired:
+        raise OutOfTime(f"stopped at the time budget ({hours():.2f} h): {log}")
+    if not quiet or p.returncode != 0:
+        print("\\n".join(open(log).read().splitlines()[-15:]))
+    hint = " = killed by the system, almost always out of RAM" if p.returncode == -9 else ""
+    assert p.returncode == 0, f"failed (exit {p.returncode}{hint}): see {log}"'''),
+    md("""### 0 · Checks: unit tests (CPU) and construction checks (GPU)
+`tests/test_poisson_zoom.py`: the solver keeps D = D_wide outside Omega bit-identically (the Dirichlet clamp), recovers
+a detail from its gradients alone, falls back to level 1 at occlusions and seams; the fusion has no border step where
+#5's replacement had one; the virtual control keeps only the wide angular resolution; every arm is bit-identical to
+the released adapter with no zoomed photo; real and virtual runs share level 1 and the cameras; gate P0's logic. Then
+the same construction checks with the released weights on the GPU (`parity`)."""),
+    code('''if RUN["tests"]:
+    sh([sys.executable, "-m", "pytest", "-q", "tests/test_poisson_zoom.py", "tests/test_zoomnest.py"], f"{LOGS}/pytest.log")
+if RUN["parity"]:
+    !python scripts/extract_frames.py /kaggle/working/Depth-Anything-3/assets/examples/robot_unitree.mp4 \\
+        /kaggle/working/samples/robot_unitree --frames 8 --start 0.1 --end 0.6
+    p = f"{OUT}/parity_{MODEL}.json"
+    if not is_done(p):
+        sh(["python", "scripts/poisson_zoom_eval.py", "parity", "--weights", f"official:{MODEL}",
+            "--images", "/kaggle/working/samples/robot_unitree", "--views", 8, "--out", p], f"{LOGS}/parity.log")
+    chk = json.load(open(p))
+    for name, c in chk["checks"].items():
+        print(("PASS " if c["pass"] else "FAIL ") + name)
+    assert chk["all_pass"], f"construction checks failed: see {p}"'''),
+    md("""### 1 · Data (HF `depth-anything/DA3-BENCH`) and #5's frozen +zoom plans
+ETH3D's full-resolution GT depth maps stay in the zip (read when needed), as in notebook 11. The plans are #5's
+protocol-v2 plans: copied from `ZN_FROM`, or regenerated by `zoomnest_eval.py protocol` (seeded, so identical; logged)."""),
+    code('''from huggingface_hub import hf_hub_download
+import zipfile
+ETH3D_ZIP = f"{ZIPS}/eth3d.zip"
+if RUN["data"]:
+    os.makedirs(BENCH, exist_ok=True)
+    for d in DATASETS:
+        if d == "eth3d":
+            if not os.path.exists(ETH3D_ZIP):
+                hf_hub_download("depth-anything/DA3-BENCH", "eth3d.zip", repo_type="dataset", local_dir=ZIPS)
+            zf = zipfile.ZipFile(ETH3D_ZIP)
+            keep = [i for i in zf.infolist() if "/ground_truth_depth/" not in i.filename.replace("\\\\", "/")]
+            if not os.path.exists(f"{BENCH}/eth3d"):
+                zf.extractall(BENCH, members=keep)
+        elif not os.path.exists(f"{BENCH}/{d}"):
+            z = hf_hub_download("depth-anything/DA3-BENCH", f"{d}.zip", repo_type="dataset", local_dir=ZIPS)
+            zipfile.ZipFile(z).extractall(BENCH); os.remove(z)
+!du -sh {BENCH}/* 2>/dev/null; df -h /tmp | tail -1
+HARNESS = ["--official-src", OFFICIAL_SRC, "--bench-root", BENCH, "--work-root", WORK]
+zip_arg = ["--eth3d-zip", ETH3D_ZIP] if "eth3d" in DATASETS else []
+PLAN = {d: f"{OUT}/plans/plan_{d}.json" for d in DATASETS}
+if RUN["plans"]:
+    for d in DATASETS:
+        if is_done(PLAN[d]):
+            continue
+        src = f"{ZN_FROM}/plan_{d}.json" if ZN_FROM else ""
+        if src and is_done(src):
+            shutil.copy(src, PLAN[d]); print(f"{d}: #5's frozen plan copied from {src}")
+        else:
+            print(f"{d}: #5's plan not attached -> regenerated (protocol v2, seeded; logged in the plan's folder)")
+            sh(["python", "scripts/zoomnest_eval.py", "protocol", *HARNESS, "--dataset", d,
+                "--config", "configs/zoomnest_analysis.yaml", "--max-scenes", 0, *(zip_arg if d == "eth3d" else []),
+                "--out", PLAN[d]], f"{LOGS}/protocol_{d}.log")
+            open(f"{OUT}/plans/REGENERATED_{d}.txt", "w").write("plan regenerated, not copied from #5's output\\n")
+    if ZN_FROM:                                   # Z1's ROI metrics, for the reproduction check (descriptive)
+        for p in glob.glob(f"{ZN_FROM}/views_zn_{MODEL}_*__released.json") + glob.glob(
+                f"{ZN_FROM}/views_zn_{MODEL}_*__zoomnest_gtcam.json"):
+            shutil.copy(p, f"{OUT}/z1/")
+for d in DATASETS:
+    pl = json.load(open(PLAN[d]))
+    assert pl.get("protocol_version", 1) >= 2, f"{PLAN[d]} is older than protocol v2"
+    print(f"{d}: protocol v{pl['protocol_version']}, {len(pl['scenes'])} scenes, "
+          f"{sum(len(s['zooms']) for s in pl['scenes'].values())} zoomed photos")
+print("Z1 views for the reproduction check:", sorted(os.path.basename(p) for p in glob.glob(f"{OUT}/z1/*.json")))'''),
+    md("""### 2 · Gate P0 runs: `pz_gtcam` and `pz_gtcam_virtual` on ETH3D + HiRoom (DA3-Small)
+Inference (one GPU per arm, `eval_bench.py --poisson-zoom ... --infer-only`, pose only: P0 reads no harness score),
+then on the CPU, in the background while the next pair infers: `views` = the Poisson fusion for every λ (post hoc
+from the meta file), #5's replacement rule and level 1, at GT resolution in the plan's footprints."""),
+    code('''POST = {"thread": None, "error": None}
+FAILED, OUT_OF_TIME = [], False
+
+def tag_for(d, arm):
+    return f"pz_{MODEL}_{d}{'_smoke' if SMOKE_TEST else ''}__{arm}"
+
+def views_path(d, arm):
+    return f"{ROOT}/views_{tag_for(d, arm)}.json"
+
+def bench_cmd(d, arm):
+    return ["python", "scripts/eval_bench.py", *HARNESS, "--weights", f"official:{MODEL}", "--datasets", d,
+            "--modes", "pose", "--max-scenes", MAX_SCENES, "--tag", tag_for(d, arm), "--enhancement", "poisson_zoom",
+            "--variant", arm, "--poisson-zoom", f"arm={arm},plan={PLAN[d]}", "--infer-only", "--skip-existing"]
+
+def _views(items):
+    try:
+        for d, arm in items:
+            t0 = time.time()
+            try:
+                sh(["python", "scripts/poisson_zoom_eval.py", "views", *HARNESS, "--tag", tag_for(d, arm), "--plan", PLAN[d],
+                    "--weights", f"official:{MODEL}", *(zip_arg if d == "eth3d" else []), "--out", views_path(d, arm)],
+                   f"{LOGS}/{tag_for(d, arm)}__views.log", quiet=True)
+            except OutOfTime:
+                raise
+            except Exception as e:
+                FAILED.append((tag_for(d, arm), f"views: {e}")); print("  FAILED:", tag_for(d, arm), e, flush=True)
+                continue
+            if not KEEP_EXPORTS:
+                shutil.rmtree(f"{WORK}/workspace/evaluation/{tag_for(d, arm)}", ignore_errors=True)
+            print(f"  views: {tag_for(d, arm)} in {(time.time() - t0) / 60:.1f} min (session {hours():.2f} h)", flush=True)
+    except BaseException as e:
+        POST["error"] = e
+
+def wait_post():
+    global OUT_OF_TIME
+    if POST["thread"] is not None:
+        POST["thread"].join(); POST["thread"] = None
+    e, POST["error"] = POST["error"], None
+    if isinstance(e, OutOfTime):
+        OUT_OF_TIME = True; print("TIME BUDGET:", e, "- unfinished runs resume next session")
+    elif e is not None:
+        raise e
+
+JOBS = [(d, a) for d in DATASETS for a in ARMS]     # pairs: (ETH3D real, ETH3D virtual), (HiRoom real, HiRoom virtual)
+if RUN["p0"]:
+    todo = [j for j in JOBS if not is_done(views_path(*j))]
+    print("already done:", [tag_for(*j) for j in JOBS if j not in todo])
+    for i in range(0, len(todo), NGPU):
+        group = todo[i:i + NGPU]
+        if OUT_OF_TIME or left_s() < 2400:
+            OUT_OF_TIME = True; print("TIME BUDGET: not started here:", [tag_for(*j) for j in todo[i:]]); break
+        t0, procs = time.time(), []
+        for g, (d, arm) in enumerate(group):
+            env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(g))
+            log = open(f"{LOGS}/{tag_for(d, arm)}__infer.log", "w")
+            procs.append((d, arm, subprocess.Popen([str(c) for c in bench_cmd(d, arm)], stdout=log,
+                                                   stderr=subprocess.STDOUT, env=env)))
+            print(f"[GPU {g}] inference: {tag_for(d, arm)}", flush=True)
+        try:
+            ok = []
+            for d, arm, p in procs:
+                if p.wait(timeout=left_s() + 1) == 0:
+                    ok.append((d, arm))
+                else:
+                    FAILED.append((tag_for(d, arm), "inference"))
+                    print("".join(open(f"{LOGS}/{tag_for(d, arm)}__infer.log").readlines()[-40:]))
+        except subprocess.TimeoutExpired:
+            for *_, p in procs:
+                p.kill()
+            OUT_OF_TIME = True; print("TIME BUDGET reached during inference: resume next session"); break
+        print(f"  inferred in {(time.time() - t0) / 60:.1f} min: {[tag_for(*j) for j in ok]}", flush=True)
+        wait_post()
+        if OUT_OF_TIME:
+            break
+        POST["thread"] = threading.Thread(target=_views, args=(ok,), daemon=True)
+        POST["thread"].start()
+    wait_post()
+print("finished views:", [tag_for(*j) for j in JOBS if is_done(views_path(*j))], "| failed:", FAILED or "none")'''),
+    md("""### 3 · Gate P0 (pre-registered, `configs/poisson_zoom_analysis.yaml`)
+P0a: Poisson (λ = 0.01) / level 1, fine-structure error on the pairs #6 acts on, 95% CI upper bound <= 0.95.
+P0b: real / virtual-zoom control < 1 (CI). P0c: real < virtual < level 1 (point estimates). P0d: ROI AbsRel
+non-inferior (+0.005). **Anything but PASS stops #6** (docs/POISSON_ZOOM.md §6); the gate is read only on complete runs."""),
+    code('''from IPython.display import Markdown, display
+missing = [tag_for(*j) for j in JOBS if not is_done(views_path(*j))]
+if missing:
+    print("P0 NOT DECIDED: runs missing", missing, "- Save Version, then RESUME_FROM = its output and Run All")
+elif RUN["analyse"]:
+    sh([SCORER, "scripts/poisson_zoom_eval.py", "analyse", "--out-dir", ROOT, "--z1-dir", f"{OUT}/z1"],
+       f"{LOGS}/analyse.log", timed=False, quiet=True)
+    display(Markdown(open(f"{ROOT}/summary.md").read()))
+    print("gates:", json.load(open(f"{ROOT}/gates.json")), "| SMOKE TEST (not the gate)" if SMOKE_TEST else "")
+print(f"session {hours():.2f} h")'''),
+    md("""### Save
+The whole `poisson_zoom/` folder is this version's output (also as `poisson_zoom_results.zip`). At the end: copy
+`poisson_zoom/{summary.md, gates.json, p0_analysis.json, views_*.json}` into `experiments/results/poisson_zoom/` and
+`reports/figures/poisson_zoom/p0_da3-small/`, and commit."""),
+    code('''!cd /kaggle/working && rm -f poisson_zoom_results.zip && zip -qr poisson_zoom_results.zip poisson_zoom && ls -la poisson_zoom_results.zip'''),
+]
+NOTEBOOKS["15_poisson_zoom"] = POISSON_ZOOM_NOTEBOOK
 
 
 def main():

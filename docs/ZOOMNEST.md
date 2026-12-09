@@ -547,6 +547,9 @@ them after seeing results):
     3. **The cameras are coupled with the depth, so exact cameras do not rescue it.**
        - In block nesting, DA3 reads the level-2 focal length short: on HiRoom median 0.78× the true value
          (IQR 0.75-0.86). This is #4's L4 again: DA3 does not perceive zoom.
+         *(Correction 2026-12-07, wording only, no number changed: the short reading holds on HiRoom; on ETH3D the
+         median is 0.995 (pooled 0.82, `diagnostic.md`). All level-2 views share one focal length, so this is a short
+         absolute focal estimate on HiRoom, not #4's L4, which was about recovering relative zoom between views.)*
        - Reading every level-2 view through its exact camera gives 1.667 [1.120, 2.944]:
          - ETH3D improves (1.65 → 1.34) but is still worse than level 1;
          - HiRoom gets worse (1.20 → 1.71). The block's depth scale was fitted together with DA3's own cameras, so
@@ -559,3 +562,7 @@ them after seeing results):
     token-starved view. DA3-Small's 504-px depth already holds the fine structure it resolves.
   - Any variant this suggests (for example nesting with exact cameras and a per-view refit) would be a new
     enhancement with its own pre-registration, and point 1 bounds its gain near zero.
+- **2026-12-09, after #5's closure (no #5 result affected): one hook in the adapter for enhancement #6.**
+  `ZoomNestAPI.level2_photos(photos, zooms, hw1)` returns the images the level-2 views are rendered from; the default
+  returns the photos, so every #5 arm is unchanged (`tests/test_zoomnest.py` passes). #6 (`docs/POISSON_ZOOM.md`)
+  overrides it for its virtual-zoom control and re-runs `zoomnest_gtcam` with the meta files kept.

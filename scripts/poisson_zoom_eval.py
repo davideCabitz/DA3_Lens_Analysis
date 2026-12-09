@@ -329,7 +329,7 @@ def cmd_analyse(args):
             dd = [abs(a[k] - b[k]) for k in a if k in b]
             res["level1_real_vs_virtual_max_abs_diff"] = max(dd) if dd else float("nan")
         # reproduction of #5's Z1 (descriptive): level 1 vs Z1's released, replace vs Z1's zoomnest_gtcam
-        if args.z1_dir:
+        if args.z1_dir and list(Path(args.z1_dir).glob(f"views_zn_{m}_*.json")):
             rep = {}
             for zarm, var in (("released", "level1"), ("zoomnest_gtcam", "replace")):
                 z1 = {}
@@ -341,6 +341,20 @@ def cmd_analyse(args):
                 rel = [abs(ours[k] - z1[k]) / max(abs(z1[k]), 1e-12) for k in ours if k in z1]
                 rep[f"{var} vs Z1 {zarm}"] = {"scenes": len(rel), "max_rel_diff": max(rel) if rel else float("nan"),
                                               "median_rel_diff": float(np.median(rel)) if rel else float("nan")}
+            res["z1_reproduction"] = rep
+        # without #5's output: the committed per-dataset Z1 means (reports/figures/zoomnest/z1_da3-small/analysis.json)
+        elif args.z1_analysis and Path(args.z1_analysis).exists():
+            tab = json.load(open(args.z1_analysis))["results"].get(m, {}).get("table", {})
+            rep = {}
+            for zarm, var in (("released", "level1"), ("zoomnest_gtcam", "replace")):
+                ours = scene_table(real, var, pairs="all")
+                for dset in ("eth3d", "hiroom"):
+                    z1v = tab.get(zarm, {}).get(f"roi_fine_{dset}", float("nan"))
+                    vals = [x for k, x in ours.items() if k[0] == dset]
+                    mine = float(np.mean(vals)) if vals else float("nan")
+                    rep[f"{var} vs Z1 {zarm} ({dset} mean)"] = {
+                        "scenes": len(vals), "ours": mine, "z1": z1v,
+                        "max_rel_diff": abs(mine - z1v) / max(abs(z1v), 1e-12) if np.isfinite(mine) else float("nan")}
             res["z1_reproduction"] = rep
         # solver / edge statistics
         fi = [f for v in real for r in v["rows"] for k, f in r.get("fusion", {}).items() if k.endswith("/exact")]
@@ -427,6 +441,9 @@ def main():
     p.add_argument("--out-dir", required=True)
     p.add_argument("--config", default=str(CONFIG))
     p.add_argument("--z1-dir", default="", help="#5's output folder with views_zn_*.json (reproduction check)")
+    p.add_argument("--z1-analysis", default=str(REPO / "reports" / "figures" / "zoomnest" / "z1_da3-small" /
+                                                "analysis.json"),
+                   help="used when --z1-dir has no views: Z1's committed per-dataset means (reproduction check)")
 
     args = ap.parse_args()
     {"parity": cmd_parity, "views": cmd_views, "analyse": cmd_analyse}[args.cmd](args)

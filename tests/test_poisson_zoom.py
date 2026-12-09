@@ -265,7 +265,7 @@ def _views(arm, vals, own=True):
     return {"tag": f"t_{arm}", "weights": "official:da3-small", "arm": arm, "dataset": "x", "rows": rows}
 
 
-def _analyse(tmp_path, real, virt):
+def _analyse(tmp_path, real, virt, z1=""):
     import argparse
     import sys
     from pathlib import Path
@@ -275,7 +275,7 @@ def _analyse(tmp_path, real, virt):
 
     for name, v in (("real", real), ("virt", virt)):
         (tmp_path / f"views_{name}.json").write_text(json.dumps(v))
-    pze.cmd_analyse(argparse.Namespace(out_dir=str(tmp_path), config=str(pze.CONFIG), z1_dir=""))
+    pze.cmd_analyse(argparse.Namespace(out_dir=str(tmp_path), config=str(pze.CONFIG), z1_dir="", z1_analysis=z1))
     return json.load(open(tmp_path / "p0_analysis.json"))["results"]["da3-small"]["P0"]
 
 
@@ -298,3 +298,17 @@ def test_p0_passes_only_with_gain_control_order_and_absrel(tmp_path):
     (tmp_path / "y").mkdir()
     p0 = _analyse(tmp_path / "y", good, as_good)
     assert p0["a"]["decision"] == "PASS" and p0["b"]["decision"] != "PASS" and p0["decision"] == "not passed"
+
+
+def test_z1_reproduction_falls_back_to_the_committed_means(tmp_path):
+    """Without #5's views files, level 1 is compared with Z1's committed per-dataset mean of `released`."""
+    keys = [("hiroom", f"s{i}") for i in range(4)] + [("eth3d", f"e{i}") for i in range(3)]
+    real = _views("pz_gtcam", {k: (2.0 if k[0] == "hiroom" else 1.0, 1.0, 0.04, 0.04) for k in keys})
+    virt = _views("pz_gtcam_virtual", {k: (2.0 if k[0] == "hiroom" else 1.0, 1.0, 0.04, 0.04) for k in keys})
+    z1 = tmp_path / "z1.json"
+    z1.write_text(json.dumps({"results": {"da3-small": {"table": {"released": {"roi_fine_hiroom": 2.0,
+                                                                                 "roi_fine_eth3d": 1.1}}}}}))
+    _analyse(tmp_path, real, virt, z1=str(z1))
+    rep = json.load(open(tmp_path / "p0_analysis.json"))["results"]["da3-small"]["z1_reproduction"]
+    assert rep["level1 vs Z1 released (hiroom mean)"]["max_rel_diff"] < 1e-12
+    assert abs(rep["level1 vs Z1 released (eth3d mean)"]["max_rel_diff"] - 0.1 / 1.1) < 1e-9

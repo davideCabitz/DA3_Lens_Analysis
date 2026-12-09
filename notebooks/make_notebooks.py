@@ -3190,9 +3190,9 @@ It is run because it is cheap (~2 h) and closes the "it was only the border" exp
 | 2 · P0 runs | `pz_gtcam` (real level-2 pixels) and `pz_gtcam_virtual` (control) on ETH3D + HiRoom, one GPU each; meta kept, then `views` (Poisson λ = 0.01 / 0 / 0.1, #5's rule, level 1) on the CPU | ~1.5 h |
 | 3 · gate P0 | `analyse`: P0a-d, tables, `summary.md` | ~1 min |
 
-Settings: **GPU T4 ×2** (one works), **Internet on**; ETH3D needs ~25 GB of `/tmp`. Attach #5's output (the 11_zoomnest
-version with Z1) and set `ZN_FROM` to its `zoomnest` folder: its frozen plans are used and Z1's values are reproduced
-as a check. A stopped session resumes with `RESUME_FROM` (finished runs are skipped). Send `poisson_zoom/summary.md`."""),
+Settings: **GPU T4 ×2** (one works), **Internet on**; ETH3D needs ~25 GB of `/tmp`. Optional: attach #5's output (the
+11_zoomnest version with Z1) and set `ZN_FROM` to its `zoomnest` folder (its plans, per-scene Z1 check). Without it the
+plans are regenerated (seeded: identical) and Z1 is checked against its committed per-dataset means. A stopped session resumes with `RESUME_FROM` (finished runs are skipped). Send `poisson_zoom/summary.md`."""),
     code(SETUP),
     code(OFFICIAL),
     code(RECON_CHECK.replace("__PATH__", "/kaggle/working/open3d_check.json")),
@@ -3201,7 +3201,7 @@ as a check. A stopped session resumes with `RESUME_FROM` (finished runs are skip
     md("### Configuration"),
     code('''import torch, shutil, glob, json, time, hashlib, threading
 T0 = time.time()
-NB_VERSION = "2026-12-09"   # the cells of this notebook; must match the repo's notebooks/15_poisson_zoom.ipynb
+NB_VERSION = "2026-12-09b"   # the cells of this notebook; must match the repo's notebooks/15_poisson_zoom.ipynb
 _repo_nb = "".join("".join(c["source"]) for c in json.load(open("notebooks/15_poisson_zoom.ipynb"))["cells"])
 assert f'NB_VERSION = "{NB_VERSION}"' in _repo_nb, (
     "These notebook cells are older (or newer) than the repo: File > Import Notebook > notebooks/15_poisson_zoom.ipynb "
@@ -3212,7 +3212,8 @@ SMOKE_TEST = False    # True = first scene of each dataset, in poisson_zoom/smok
 MODEL = "da3-small"
 DATASETS = ["eth3d", "hiroom"]            # #5's Z1 datasets (GT depth at full resolution)
 ARMS = ["pz_gtcam", "pz_gtcam_virtual"]   # real level-2 pixels / the token-matched virtual-zoom control
-ZN_FROM = ""          # #5's output folder (Add Input > Your Work > "Copy path"), e.g. "/kaggle/input/<name>/zoomnest"
+ZN_FROM = ""          # optional: #5's output folder ("Copy path"), e.g. "/kaggle/input/<name>/zoomnest". Empty = plans
+                      # regenerated (seeded, identical) and Z1 checked against its committed per-dataset means
 RESUME_FROM = ""      # output root of an earlier session of THIS notebook
 RUN = {"tests": True, "parity": True, "data": True, "plans": True, "p0": True, "analyse": True}
 KEEP_EXPORTS = False  # harness exports (incl. the meta files) are deleted once their views are written

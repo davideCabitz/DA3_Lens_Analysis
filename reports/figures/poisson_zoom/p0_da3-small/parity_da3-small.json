@@ -1,0 +1,73 @@
+{
+ "weights": "official:da3-small",
+ "device": "cuda",
+ "views": 8,
+ "res": 504,
+ "checks": {
+  "no zoomed photo, pz_gtcam export=level1: bit-identical to the released adapter": {
+   "pass": true,
+   "construction": true
+  },
+  "no zoomed photo, pz_gtcam export=poisson: bit-identical to the released adapter": {
+   "pass": true,
+   "construction": true
+  },
+  "no zoomed photo, pz_gtcam_virtual export=level1: bit-identical to the released adapter": {
+   "pass": true,
+   "construction": true
+  },
+  "no zoomed photo, pz_gtcam_virtual export=poisson: bit-identical to the released adapter": {
+   "pass": true,
+   "construction": true
+  },
+  "no zoomed photo, pz export=level1: bit-identical to the released adapter": {
+   "pass": true,
+   "construction": true
+  },
+  "no zoomed photo, pz export=poisson: bit-identical to the released adapter": {
+   "pass": true,
+   "construction": true
+  },
+  "no zoomed photo, pz_virtual export=level1: bit-identical to the released adapter": {
+   "pass": true,
+   "construction": true
+  },
+  "no zoomed photo, pz_virtual export=poisson: bit-identical to the released adapter": {
+   "pass": true,
+   "construction": true
+  },
+  "zoom: level-1 depth identical in the real and virtual arms and #5's zoomnest": {
+   "pass": true,
+   "construction": true
+  },
+  "zoom: cameras identical to #5's zoomnest arm in every arm and export": {
+   "pass": true,
+   "construction": true
+  },
+  "zoom: export=level1 hands the harness the level-1 depth": {
+   "pass": true,
+   "construction": true
+  },
+  "zoom: exports finite": {
+   "pass": true,
+   "construction": true
+  },
+  "zoom (sanity): level 2 ran and the virtual control changed the level-2 depth": {
+   "pass": true,
+   "construction": false,
+   "n_level2": 4
+  },
+  "zoom (sanity): the Poisson export changes only frames with their own level-2 views": {
+   "pass": true,
+   "construction": false,
+   "changed": [
+    7
+   ],
+   "own": [
+    7
+   ]
+  }
+ },
+ "all_pass": true,
+ "sanity_pass": true
+}

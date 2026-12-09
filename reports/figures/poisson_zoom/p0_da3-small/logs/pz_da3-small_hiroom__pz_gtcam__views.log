@@ -1,0 +1,61 @@
+[HiRoom] 20241230/828738/cam_sampled_08: 23 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828738/cam_sampled_08: 24 pairs (23 with own level 2): level1=0.000804, replace=0.0008705, poisson_l0.01=0.0008092, 157 s
+[HiRoom] 20241230/828744/cam_sampled_04: 12 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828744/cam_sampled_04: 24 pairs (19 with own level 2): level1=0.0007639, replace=0.0008992, poisson_l0.01=0.00077, 195 s
+[HiRoom] 20241230/828745/cam_sampled_05: 10 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828745/cam_sampled_05: 24 pairs (22 with own level 2): level1=0.001038, replace=0.001428, poisson_l0.01=0.001086, 140 s
+[HiRoom] 20241230/828749/cam_sampled_12: 12 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828749/cam_sampled_12: 23 pairs (22 with own level 2): level1=0.0006669, replace=0.0009128, poisson_l0.01=0.0006866, 229 s
+[HiRoom] 20241230/828750/cam_sampled_08: 10 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828750/cam_sampled_08: 18 pairs (12 with own level 2): level1=0.001207, replace=0.001253, poisson_l0.01=0.001181, 135 s
+[HiRoom] 20241230/828757/cam_sampled_06: 10 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828757/cam_sampled_06: 24 pairs (16 with own level 2): level1=0.001778, replace=0.002387, poisson_l0.01=0.001778, 184 s
+[HiRoom] 20241230/828760/cam_sampled_04: 10 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828760/cam_sampled_04: 21 pairs (21 with own level 2): level1=0.0006735, replace=0.001034, poisson_l0.01=0.0006893, 130 s
+[HiRoom] 20241230/828761/cam_sampled_11: 12 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828761/cam_sampled_11: 16 pairs (13 with own level 2): level1=0.0007098, replace=0.0008251, poisson_l0.01=0.0007131, 158 s
+[HiRoom] 20241230/828763/cam_sampled_12: 10 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828763/cam_sampled_12: 20 pairs (14 with own level 2): level1=0.001624, replace=0.002211, poisson_l0.01=0.001592, 92 s
+[HiRoom] 20241230/828766/cam_sampled_10: 18 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828766/cam_sampled_10: 24 pairs (12 with own level 2): level1=0.001045, replace=0.001173, poisson_l0.01=0.001036, 164 s
+[HiRoom] 20241230/828769/cam_sampled_11: 18 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828769/cam_sampled_11: 23 pairs (20 with own level 2): level1=0.001079, replace=0.001474, poisson_l0.01=0.001045, 164 s
+[HiRoom] 20241230/828770/cam_sampled_06: 19 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828770/cam_sampled_06: 24 pairs (18 with own level 2): level1=0.0009058, replace=0.001175, poisson_l0.01=0.000891, 284 s
+[HiRoom] 20241230/828774/cam_sampled_23: 10 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828774/cam_sampled_23: 18 pairs (13 with own level 2): level1=0.003445, replace=0.004436, poisson_l0.01=0.003367, 130 s
+[HiRoom] 20241230/828777/cam_sampled_10: 14 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828777/cam_sampled_10: 24 pairs (19 with own level 2): level1=0.002413, replace=0.002553, poisson_l0.01=0.002373, 125 s
+[HiRoom] 20241230/828782/cam_sampled_09: 15 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828782/cam_sampled_09: 24 pairs (12 with own level 2): level1=0.001613, replace=0.002024, poisson_l0.01=0.001517, 169 s
+[HiRoom] 20241230/828784/cam_sampled_03: 11 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828784/cam_sampled_03: 24 pairs (15 with own level 2): level1=0.009152, replace=0.008117, poisson_l0.01=0.007984, 140 s
+[HiRoom] 20241230/828785/cam_sampled_12: 10 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828785/cam_sampled_12: 24 pairs (24 with own level 2): level1=0.002886, replace=0.003079, poisson_l0.01=0.00289, 180 s
+[HiRoom] 20241230/828786/cam_sampled_10: 10 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828786/cam_sampled_10: 24 pairs (20 with own level 2): level1=0.00105, replace=0.001742, poisson_l0.01=0.001069, 180 s
+[HiRoom] 20241230/828788/cam_sampled_13: 16 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828788/cam_sampled_13: 24 pairs (20 with own level 2): level1=0.001378, replace=0.001891, poisson_l0.01=0.001305, 253 s
+[HiRoom] 20241230/828790/cam_sampled_04: 10 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828790/cam_sampled_04: 15 pairs (8 with own level 2): level1=0.002742, replace=0.002735, poisson_l0.01=0.002836, 77 s
+[HiRoom] 20241230/828791/cam_sampled_12: 16 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828791/cam_sampled_12: 21 pairs (11 with own level 2): level1=0.002149, replace=0.004294, poisson_l0.01=0.002022, 101 s
+[HiRoom] 20241230/828792/cam_sampled_10: 12 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828792/cam_sampled_10: 23 pairs (18 with own level 2): level1=0.003149, replace=0.003375, poisson_l0.01=0.003121, 154 s
+[HiRoom] 20241230/828794/cam_sampled_10: 13 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828794/cam_sampled_10: 24 pairs (11 with own level 2): level1=0.001468, replace=0.001524, poisson_l0.01=0.001429, 168 s
+[HiRoom] 20241230/828805/cam_sampled_06: 13 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828805/cam_sampled_06: 22 pairs (13 with own level 2): level1=0.001208, replace=0.00229, poisson_l0.01=0.001159, 175 s
+[HiRoom] 20241230/828811/cam_sampled_02: 18 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828811/cam_sampled_02: 24 pairs (19 with own level 2): level1=0.001713, replace=0.002453, poisson_l0.01=0.001697, 194 s
+[HiRoom] 20241230/828812/cam_sampled_10: 11 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828812/cam_sampled_10: 24 pairs (12 with own level 2): level1=0.006811, replace=0.007208, poisson_l0.01=0.006278, 208 s
+[HiRoom] 20241230/828815/cam_sampled_04: 12 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828815/cam_sampled_04: 24 pairs (22 with own level 2): level1=0.002634, replace=0.003602, poisson_l0.01=0.002623, 218 s
+[HiRoom] 20241230/828816/cam_sampled_14: 19 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828816/cam_sampled_14: 24 pairs (15 with own level 2): level1=0.001455, replace=0.002047, poisson_l0.01=0.001398, 279 s
+[HiRoom] 20241230/828824/cam_sampled_08: 13 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828824/cam_sampled_08: 22 pairs (22 with own level 2): level1=0.0009267, replace=0.001018, poisson_l0.01=0.0009303, 197 s
+[HiRoom] 20241230/828825/cam_sampled_07: 13 images
+[views] pz_da3-small_hiroom__pz_gtcam hiroom/20241230/828825/cam_sampled_07: 24 pairs (17 with own level 2): level1=0.0007308, replace=0.001155, poisson_l0.01=0.0007613, 256 s
+wrote /kaggle/working/poisson_zoom/views_pz_da3-small_hiroom__pz_gtcam.json

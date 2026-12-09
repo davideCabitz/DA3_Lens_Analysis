@@ -1,0 +1,664 @@
+{
+ "config_sha256": "71caf8474836884484c47a78ed1ada5cd94501acd03568763ac57fea6125d4d0",
+ "results": {
+  "da3-small": {
+   "P0": {
+    "a": {
+     "estimate": 0.9679217241851785,
+     "ci": [
+      0.9413486810964933,
+      0.9950394845300652
+     ],
+     "n_scenes": 41,
+     "rule": "ratio_at_most 0.95",
+     "decision": "INCONCLUSIVE"
+    },
+    "b": {
+     "estimate": 1.003296367981526,
+     "ci": [
+      0.9974785609128104,
+      1.009466587170196
+     ],
+     "n_scenes": 41,
+     "rule": "ratio below 1.0",
+     "decision": "INCONCLUSIVE"
+    },
+    "c": {
+     "real_over_virtual": 1.003296367981526,
+     "virtual_over_level1": 0.9647415809273627,
+     "holds": false
+    },
+    "d": {
+     "estimate": 0.000363273425557256,
+     "ci": [
+      -8.608112447014561e-05,
+      0.000865014025760355
+     ],
+     "n_scenes": 41,
+     "rule": "at_most 0.005",
+     "decision": "PASS"
+    },
+    "decision": "not passed"
+   },
+   "descriptive": {
+    "pz_gtcam|level1|replaced|all": {
+     "ratio": 1.0,
+     "ci": [
+      1.0,
+      1.0
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam|level1|replaced|eth3d": {
+     "ratio": 1.0,
+     "ci": [
+      1.0,
+      1.0
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam|level1|replaced|hiroom": {
+     "ratio": 1.0,
+     "ci": [
+      1.0,
+      1.0
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam|level1|all|all": {
+     "ratio": 1.0,
+     "ci": [
+      1.0,
+      1.0
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam|level1|all|eth3d": {
+     "ratio": 1.0,
+     "ci": [
+      1.0,
+      1.0
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam|level1|all|hiroom": {
+     "ratio": 1.0,
+     "ci": [
+      1.0,
+      1.0
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam|poisson_l0|replaced|all": {
+     "ratio": 0.9789459298849669,
+     "ci": [
+      0.9438305364299098,
+      1.0179996895906582
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam|poisson_l0|replaced|eth3d": {
+     "ratio": 1.022316249225957,
+     "ci": [
+      0.9818303641680848,
+      1.0922566776050695
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam|poisson_l0|replaced|hiroom": {
+     "ratio": 0.9738256092780069,
+     "ci": [
+      0.9371238520388975,
+      1.0154593937568908
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam|poisson_l0|all|all": {
+     "ratio": 0.9902145092579537,
+     "ci": [
+      0.9663511227331567,
+      1.014556864045493
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam|poisson_l0|all|eth3d": {
+     "ratio": 1.016804037892859,
+     "ci": [
+      0.9887598960428176,
+      1.0663681176821231
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam|poisson_l0|all|hiroom": {
+     "ratio": 0.987152551542059,
+     "ci": [
+      0.96220994884329,
+      1.0133004147051432
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam|poisson_l0.01|replaced|all": {
+     "ratio": 0.9679217241851785,
+     "ci": [
+      0.9413486810964933,
+      0.9950394845300652
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam|poisson_l0.01|replaced|eth3d": {
+     "ratio": 1.0080274965272642,
+     "ci": [
+      1.0010962240547143,
+      1.0205257344363834
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam|poisson_l0.01|replaced|hiroom": {
+     "ratio": 0.9631868175554472,
+     "ci": [
+      0.9356107995586689,
+      0.9935957673550012
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam|poisson_l0.01|all|all": {
+     "ratio": 0.9810465309870845,
+     "ci": [
+      0.9630173559951405,
+      0.997666566759502
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam|poisson_l0.01|all|eth3d": {
+     "ratio": 1.0066014013025035,
+     "ci": [
+      1.0002649273762512,
+      1.0180195704711268
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam|poisson_l0.01|all|hiroom": {
+     "ratio": 0.9781037209277039,
+     "ci": [
+      0.9595904315406362,
+      0.9965480422473714
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam|poisson_l0.1|replaced|all": {
+     "ratio": 0.9778316008449517,
+     "ci": [
+      0.9647192116179263,
+      0.9920445178481689
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam|poisson_l0.1|replaced|eth3d": {
+     "ratio": 1.0022616903419437,
+     "ci": [
+      0.9977963028856187,
+      1.0117065097160438
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam|poisson_l0.1|replaced|hiroom": {
+     "ratio": 0.9749473728156898,
+     "ci": [
+      0.9613572426588572,
+      0.9908286385117977
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam|poisson_l0.1|all|all": {
+     "ratio": 0.9863659994214626,
+     "ci": [
+      0.9775974328106273,
+      0.9951286368446103
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam|poisson_l0.1|all|eth3d": {
+     "ratio": 1.0023132476981036,
+     "ci": [
+      0.9984661021074873,
+      1.010383221513946
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam|poisson_l0.1|all|hiroom": {
+     "ratio": 0.9845295697284651,
+     "ci": [
+      0.9754298648104106,
+      0.9941699353080753
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam|poisson_nested|replaced|all": {
+     "ratio": 1.0068341774325082,
+     "ci": [
+      0.969963440496212,
+      1.0415432449833815
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam|poisson_nested|replaced|eth3d": {
+     "ratio": 1.0998718219243773,
+     "ci": [
+      1.043840710129792,
+      1.139431785142351
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam|poisson_nested|replaced|hiroom": {
+     "ratio": 0.9958501087063992,
+     "ci": [
+      0.9581721012282275,
+      1.030270554318644
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam|poisson_nested|all|all": {
+     "ratio": 1.0073272764490895,
+     "ci": [
+      0.983016372868494,
+      1.0297461248768094
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam|poisson_nested|all|eth3d": {
+     "ratio": 1.0726570809241447,
+     "ci": [
+      1.0324818452712068,
+      1.1028876632535443
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam|poisson_nested|all|hiroom": {
+     "ratio": 0.9998041231944022,
+     "ci": [
+      0.9750635610025372,
+      1.0225306264655007
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam|replace|replaced|all": {
+     "ratio": 1.2495192711992396,
+     "ci": [
+      1.1394600600428162,
+      1.3907362279029745
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam|replace|replaced|eth3d": {
+     "ratio": 1.6512919699733566,
+     "ci": [
+      1.3718282974819624,
+      1.9143066671001698
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam|replace|replaced|hiroom": {
+     "ratio": 1.2020857945703805,
+     "ci": [
+      1.0929293695401898,
+      1.3423644502808079
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam|replace|all|all": {
+     "ratio": 1.1813801459454294,
+     "ci": [
+      1.1068874978738217,
+      1.2715569608421244
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam|replace|all|eth3d": {
+     "ratio": 1.4758590381586578,
+     "ci": [
+      1.2657160607743,
+      1.7115719804411282
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam|replace|all|hiroom": {
+     "ratio": 1.147468980066515,
+     "ci": [
+      1.0741099344504517,
+      1.2371283432412963
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam_virtual|level1|replaced|all": {
+     "ratio": 1.0,
+     "ci": [
+      1.0,
+      1.0
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam_virtual|level1|replaced|eth3d": {
+     "ratio": 1.0,
+     "ci": [
+      1.0,
+      1.0
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam_virtual|level1|replaced|hiroom": {
+     "ratio": 1.0,
+     "ci": [
+      1.0,
+      1.0
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam_virtual|level1|all|all": {
+     "ratio": 1.0,
+     "ci": [
+      1.0,
+      1.0
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam_virtual|level1|all|eth3d": {
+     "ratio": 1.0,
+     "ci": [
+      1.0,
+      1.0
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam_virtual|level1|all|hiroom": {
+     "ratio": 1.0,
+     "ci": [
+      1.0,
+      1.0
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam_virtual|poisson_l0|replaced|all": {
+     "ratio": 0.9765557171534761,
+     "ci": [
+      0.938535514497268,
+      1.0147933312383202
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam_virtual|poisson_l0|replaced|eth3d": {
+     "ratio": 1.0281629942974047,
+     "ci": [
+      0.992856953828317,
+      1.0923003950196246
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam_virtual|poisson_l0|replaced|hiroom": {
+     "ratio": 0.9704629373758692,
+     "ci": [
+      0.9303374995928871,
+      1.0117854197556124
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam_virtual|poisson_l0|all|all": {
+     "ratio": 0.989106580783291,
+     "ci": [
+      0.9636966603512848,
+      1.0140117632196215
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam_virtual|poisson_l0|all|eth3d": {
+     "ratio": 1.0201466735092417,
+     "ci": [
+      0.9955546675752849,
+      1.0653594803193955
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam_virtual|poisson_l0|all|hiroom": {
+     "ratio": 0.9855321115728988,
+     "ci": [
+      0.9581169851903559,
+      1.0121580879937675
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam_virtual|poisson_l0.01|replaced|all": {
+     "ratio": 0.9647415809273627,
+     "ci": [
+      0.935913366762337,
+      0.9923190069177534
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam_virtual|poisson_l0.01|replaced|eth3d": {
+     "ratio": 1.0103344830476755,
+     "ci": [
+      1.0006473464538204,
+      1.0272235825607239
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam_virtual|poisson_l0.01|replaced|hiroom": {
+     "ratio": 0.9593588611363856,
+     "ci": [
+      0.9290084834531693,
+      0.9894269184448271
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam_virtual|poisson_l0.01|all|all": {
+     "ratio": 0.9791722299439272,
+     "ci": [
+      0.959707443616775,
+      0.9964098101388574
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam_virtual|poisson_l0.01|all|eth3d": {
+     "ratio": 1.0080743322192278,
+     "ci": [
+      0.999381130759464,
+      1.0236253389836463
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam_virtual|poisson_l0.01|all|hiroom": {
+     "ratio": 0.9758439642840668,
+     "ci": [
+      0.9553829124785622,
+      0.9945180484669143
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam_virtual|poisson_l0.1|replaced|all": {
+     "ratio": 0.9760203168952347,
+     "ci": [
+      0.9618535153748057,
+      0.9905489895983849
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam_virtual|poisson_l0.1|replaced|eth3d": {
+     "ratio": 1.002661178293794,
+     "ci": [
+      0.9978216199542769,
+      1.0136643680667956
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam_virtual|poisson_l0.1|replaced|hiroom": {
+     "ratio": 0.9728750840798221,
+     "ci": [
+      0.9581754686774769,
+      0.9886501065186702
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam_virtual|poisson_l0.1|all|all": {
+     "ratio": 0.9853076595712573,
+     "ci": [
+      0.9757547907439477,
+      0.9944025214906357
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam_virtual|poisson_l0.1|all|eth3d": {
+     "ratio": 1.002496491495388,
+     "ci": [
+      0.9980765231101152,
+      1.012292675958014
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam_virtual|poisson_l0.1|all|hiroom": {
+     "ratio": 0.9833282534200625,
+     "ci": [
+      0.9732374445427767,
+      0.9931133879222308
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam_virtual|poisson_nested|replaced|all": {
+     "ratio": 1.0034142997998488,
+     "ci": [
+      0.9632226507133912,
+      1.0409719089463625
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam_virtual|poisson_nested|replaced|eth3d": {
+     "ratio": 1.0691293919313924,
+     "ci": [
+      1.0344534297896057,
+      1.1157133777706247
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam_virtual|poisson_nested|replaced|hiroom": {
+     "ratio": 0.9956559446495469,
+     "ci": [
+      0.9537217966643786,
+      1.0364743058234862
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam_virtual|poisson_nested|all|all": {
+     "ratio": 1.0047104477613074,
+     "ci": [
+      0.9785657352743593,
+      1.028362891707314
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam_virtual|poisson_nested|all|eth3d": {
+     "ratio": 1.053378526642221,
+     "ci": [
+      1.0250141285404821,
+      1.094810473746132
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam_virtual|poisson_nested|all|hiroom": {
+     "ratio": 0.9991060009246094,
+     "ci": [
+      0.9715939453783565,
+      1.024777567309356
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam_virtual|replace|replaced|all": {
+     "ratio": 1.2227251722936365,
+     "ci": [
+      1.1050124339631817,
+      1.3752284855764974
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam_virtual|replace|replaced|eth3d": {
+     "ratio": 1.5052116773226132,
+     "ci": [
+      1.2310679471926465,
+      2.0049606216666374
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam_virtual|replace|replaced|hiroom": {
+     "ratio": 1.1893746806471315,
+     "ci": [
+      1.0685547359099263,
+      1.350504972499524
+     ],
+     "n_scenes": 30
+    },
+    "pz_gtcam_virtual|replace|all|all": {
+     "ratio": 1.1659037220444326,
+     "ci": [
+      1.0865922126337768,
+      1.2607803910113407
+     ],
+     "n_scenes": 41
+    },
+    "pz_gtcam_virtual|replace|all|eth3d": {
+     "ratio": 1.40143205402596,
+     "ci": [
+      1.1653159701146776,
+      1.8056653993743248
+     ],
+     "n_scenes": 11
+    },
+    "pz_gtcam_virtual|replace|all|hiroom": {
+     "ratio": 1.1387810978217556,
+     "ci": [
+      1.0585393784543056,
+      1.2342349035640217
+     ],
+     "n_scenes": 30
+    }
+   },
+   "level1_real_vs_virtual_max_abs_diff": 0.0,
+   "z1_reproduction": {
+    "level1 vs Z1 released (eth3d mean)": {
+     "scenes": 11,
+     "ours": 0.0006142357766737527,
+     "z1": 0.0006142357485131089,
+     "max_rel_diff": 4.5846637736991205e-08
+    },
+    "level1 vs Z1 released (hiroom mean)": {
+     "scenes": 30,
+     "ours": 0.0019557709387946778,
+     "z1": 0.001955770938926886,
+     "max_rel_diff": 6.759894216768185e-11
+    },
+    "replace vs Z1 zoomnest_gtcam (eth3d mean)": {
+     "scenes": 11,
+     "ours": 0.0009065254225643609,
+     "z1": 0.0009065254225643609,
+     "max_rel_diff": 0.0
+    },
+    "replace vs Z1 zoomnest_gtcam (hiroom mean)": {
+     "scenes": 30,
+     "ours": 0.0022441864843824595,
+     "z1": 0.0022441864843824595,
+     "max_rel_diff": 0.0
+    }
+   },
+   "solver": {
+    "frames": 1095,
+    "u_median": 2.0,
+    "unknowns_median": 304228.0,
+    "cg_share": 0.5123287671232877,
+    "residual_max": 9.99952453898799e-11,
+    "time_s_total": 6169.26,
+    "edge_share": {
+     "zoom": 0.9954343197356711,
+     "occlusion": 0.0031740354432117073,
+     "seam": 0.001391644821117175
+    },
+    "rel_change_median": 0.0016098057956123258
+   }
+  }
+ }
+}

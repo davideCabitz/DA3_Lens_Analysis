@@ -1,0 +1,15 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+[INFO] Total inference tasks: 11
+Inference (GPU 0):   0%|          | 0/11 [00:00<?, ?it/s]Inference (GPU 0):   9%|▉         | 1/11 [01:30<15:02, 90.23s/it]Inference (GPU 0):  18%|█▊        | 2/11 [02:28<10:41, 71.28s/it]Inference (GPU 0):  27%|██▋       | 3/11 [03:20<08:21, 62.72s/it]Inference (GPU 0):  36%|███▋      | 4/11 [03:42<05:26, 46.59s/it]Inference (GPU 0):  45%|████▌     | 5/11 [04:21<04:22, 43.80s/it]Inference (GPU 0):  55%|█████▍    | 6/11 [05:05<03:38, 43.72s/it]Inference (GPU 0):  64%|██████▎   | 7/11 [06:49<04:14, 63.63s/it]Inference (GPU 0):  73%|███████▎  | 8/11 [07:26<02:45, 55.10s/it]Inference (GPU 0):  82%|████████▏ | 9/11 [08:14<01:45, 52.72s/it]Inference (GPU 0):  91%|█████████ | 10/11 [08:53<00:48, 48.78s/it]Inference (GPU 0): 100%|██████████| 11/11 [09:44<00:00, 49.46s/it]Inference (GPU 0): 100%|██████████| 11/11 [09:44<00:00, 53.18s/it]
+[ETH3D] courtyard: 38/38 images (filtered 0, missing 0)
+[ETH3D] electro: 39/45 images (filtered 6, missing 0)
+[ETH3D] kicker: 31/31 images (filtered 0, missing 0)
+[ETH3D] pipes: 14/14 images (filtered 0, missing 0)
+[ETH3D] relief: 19/31 images (filtered 12, missing 0)
+[ETH3D] delivery_area: 40/44 images (filtered 4, missing 0)
+[ETH3D] facade: 76/76 images (filtered 0, missing 0)
+[ETH3D] office: 26/26 images (filtered 0, missing 0)
+[ETH3D] playground: 32/38 images (filtered 6, missing 0)
+[ETH3D] relief_2: 20/31 images (filtered 11, missing 0)
+[ETH3D] terrains: 42/42 images (filtered 0, missing 0)
+[eval_bench] inference done in 588 s; exports in /tmp/pz_work/workspace/evaluation/pz_da3-small_eth3d__pz_gtcam. Score them with the same arguments and --eval-only.

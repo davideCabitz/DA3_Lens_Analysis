@@ -3464,7 +3464,7 @@ config). A stopped session resumes with `RESUME_FROM` (training continues from `
     md("### Configuration"),
     code('''import torch, shutil, glob, json, time, hashlib, yaml
 T0 = time.time()
-NB_VERSION = "2026-12-09b"   # the cells of this notebook; must match the repo's notebooks/16_zoom_residual.ipynb
+NB_VERSION = "2026-12-09c"   # the cells of this notebook; must match the repo's notebooks/16_zoom_residual.ipynb
 _repo_nb = "".join("".join(c["source"]) for c in json.load(open("notebooks/16_zoom_residual.ipynb"))["cells"])
 assert f'NB_VERSION = "{NB_VERSION}"' in _repo_nb, (
     "These notebook cells are older (or newer) than the repo: File > Import Notebook > notebooks/16_zoom_residual.ipynb "
@@ -3539,6 +3539,8 @@ elif RUN["data"]:
     if not os.path.exists(f"{CANON}/tartanair/DONE"):
         if not glob.glob(f"{TARTAN_IN}/**/pose_left.txt", recursive=True):
             hits = sorted(glob.glob("/kaggle/input/**/pose_left.txt", recursive=True))
+            if not hits:                                  # show what is attached, to see the dataset's real layout
+                !find /kaggle/input -maxdepth 5 | head -60
             assert hits, ("no TartanAir trajectory (pose_left.txt) under /kaggle/input: attach the dataset "
                           "'dasvo-tartanair-rgb-d-validation-split' (Add Input) and run again")
             TARTAN_IN = os.path.commonpath([os.path.dirname(h) for h in hits])

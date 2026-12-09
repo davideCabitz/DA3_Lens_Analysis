@@ -133,7 +133,10 @@ levels 1 / 2 unchanged, only the level-2 depth *differences* transferred into th
 (level 1 fixed on the boundary). Bounded near zero by #5's own-grid finding (1.005) and published as an operator
 (Dai et al., AAAI 2023), so the user chose a cheap gate first: P0 (DA3-Small, ETH3D + HiRoom, `pz_gtcam` vs level 1
 and vs the virtual control `pz_gtcam_virtual`; anything but PASS stops #6). Config `configs/poisson_zoom_analysis.yaml`
-FROZEN 2026-12-09 (SHA-256 71caf8474836); notebook `15_poisson_zoom` (smoke toggle); not run yet.
+FROZEN 2026-12-09 (SHA-256 71caf8474836); notebook `15_poisson_zoom`. **P0 run 2026-12-09: not passed -> #6 CLOSED**
+(n = 41): Poisson / level 1 0.968 [0.941, 0.995] (INCONCLUSIVE vs 0.95), real / virtual 1.003 [0.998, 1.009] (the small
+gain is tokens, not pixels), AbsRel PASS; the seam-free transfer removes #5's loss (replace 1.25 -> 0.97), so #5 failed
+in the transfer (POISSON_ZOOM.md §12; records `experiments/results/poisson_zoom/`, `reports/figures/poisson_zoom/p0_da3-small/`).
 **#7 zoom_residual** implemented 2026-12-09, not run ([docs/ZOOM_RESIDUAL.md](docs/ZOOM_RESIDUAL.md)): frozen DA3-Small +
 a trained 1.28 M-parameter head on the zoom grid (bounded, gated, edge-tapered log-depth residual, zero-init = released
 bit-identically), trained on synthetic TartanAir + vKitti2 wide / zoom groups; virtual-zoom control = the same head

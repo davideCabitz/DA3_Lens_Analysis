@@ -1,0 +1,23 @@
+[ETH3D] courtyard: 38/38 images (filtered 0, missing 0)
+[views] pz_da3-small_eth3d__pz_gtcam_virtual eth3d/courtyard: 32 pairs (29 with own level 2): level1=0.0004007, replace=0.000743, poisson_l0.01=0.0004378, 412 s
+[ETH3D] delivery_area: 40/44 images (filtered 4, missing 0)
+[views] pz_da3-small_eth3d__pz_gtcam_virtual eth3d/delivery_area: 20 pairs (16 with own level 2): level1=0.0003981, replace=0.001314, poisson_l0.01=0.0004002, 315 s
+[ETH3D] electro: 39/45 images (filtered 6, missing 0)
+[views] pz_da3-small_eth3d__pz_gtcam_virtual eth3d/electro: 32 pairs (13 with own level 2): level1=0.0003932, replace=0.0006986, poisson_l0.01=0.0004022, 345 s
+[ETH3D] facade: 76/76 images (filtered 0, missing 0)
+[views] pz_da3-small_eth3d__pz_gtcam_virtual eth3d/facade: 31 pairs (11 with own level 2): level1=0.0008626, replace=0.0009115, poisson_l0.01=0.0008631, 215 s
+[ETH3D] kicker: 31/31 images (filtered 0, missing 0)
+[views] pz_da3-small_eth3d__pz_gtcam_virtual eth3d/kicker: 25 pairs (22 with own level 2): level1=0.0003719, replace=0.0007221, poisson_l0.01=0.0003743, 391 s
+[ETH3D] office: 26/26 images (filtered 0, missing 0)
+[views] pz_da3-small_eth3d__pz_gtcam_virtual eth3d/office: 22 pairs (19 with own level 2): level1=0.000259, replace=0.0003233, poisson_l0.01=0.0002596, 334 s
+[ETH3D] pipes: 14/14 images (filtered 0, missing 0)
+[views] pz_da3-small_eth3d__pz_gtcam_virtual eth3d/pipes: 11 pairs (10 with own level 2): level1=0.0007889, replace=0.0007797, poisson_l0.01=0.0007764, 124 s
+[ETH3D] playground: 32/38 images (filtered 6, missing 0)
+[views] pz_da3-small_eth3d__pz_gtcam_virtual eth3d/playground: 24 pairs (15 with own level 2): level1=0.002236, replace=0.002685, poisson_l0.01=0.002252, 369 s
+[ETH3D] relief: 19/31 images (filtered 12, missing 0)
+[views] pz_da3-small_eth3d__pz_gtcam_virtual eth3d/relief: 30 pairs (28 with own level 2): level1=0.0002942, replace=0.0004511, poisson_l0.01=0.000302, 515 s
+[ETH3D] relief_2: 20/31 images (filtered 11, missing 0)
+[views] pz_da3-small_eth3d__pz_gtcam_virtual eth3d/relief_2: 31 pairs (16 with own level 2): level1=0.0003838, replace=0.0004348, poisson_l0.01=0.0003869, 263 s
+[ETH3D] terrains: 42/42 images (filtered 0, missing 0)
+[views] pz_da3-small_eth3d__pz_gtcam_virtual eth3d/terrains: 31 pairs (26 with own level 2): level1=0.0006026, replace=0.001461, poisson_l0.01=0.0006093, 579 s
+wrote /kaggle/working/poisson_zoom/views_pz_da3-small_eth3d__pz_gtcam_virtual.json

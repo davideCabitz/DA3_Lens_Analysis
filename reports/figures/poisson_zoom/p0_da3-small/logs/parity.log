@@ -1,0 +1,11 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+[parity] pz_gtcam level1: bit-identical=True
+[parity] pz_gtcam poisson: bit-identical=True
+[parity] pz_gtcam_virtual level1: bit-identical=True
+[parity] pz_gtcam_virtual poisson: bit-identical=True
+[parity] pz level1: bit-identical=True
+[parity] pz poisson: bit-identical=True
+[parity] pz_virtual level1: bit-identical=True
+[parity] pz_virtual poisson: bit-identical=True
+wrote /kaggle/working/poisson_zoom/parity_da3-small.json
+[parity] construction PASS | sanity PASS

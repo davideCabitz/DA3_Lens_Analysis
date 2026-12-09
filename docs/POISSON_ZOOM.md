@@ -186,3 +186,28 @@ presents #6 as "a published fusion operator applied to the zoomed-photo setting"
   (`zoomnest_gtcam`, deterministic) with the meta kept, instead of re-fusing stored outputs.
 - 2026-12-09, before any run: the user has no access to the Z1 run's output, so `ZN_FROM` is optional and the
   reproduction check (descriptive) falls back to Z1's committed per-dataset means. No gate or constant changed.
+
+## 12. Result: gate P0 (2026-12-09, DA3-Small, ETH3D + HiRoom, n = 41 scenes) -> **#6 CLOSED**
+
+Setting **[official]**. Records: `experiments/results/poisson_zoom/`, `reports/figures/poisson_zoom/p0_da3-small/`
+(summary.md, p0_analysis.json, views, logs). Plans regenerated (seeded) from #5's protocol v2; the reproduction checks
+match Z1 exactly (level 1 vs Z1 `released`: max relative difference 4.6e-08; #5's replacement vs Z1 `zoomnest_gtcam`: 0).
+
+| Gate | Estimate [95% CI] | Decision |
+|---|---|---|
+| P0a Poisson (λ = 0.01) / level 1, fine structure | 0.968 [0.941, 0.995] | INCONCLUSIVE (needs ≤ 0.95) |
+| P0b real / virtual-zoom control | 1.003 [0.998, 1.009] | INCONCLUSIVE |
+| P0c real < virtual < level 1 | real ≈ virtual (1.003), virtual / level 1 0.965 | does not hold |
+| P0d ROI AbsRel, Poisson − level 1 | +0.0004 [−0.0001, +0.0009] | PASS |
+
+**P0 not passed -> #6 stops (pre-registered).** What was learned:
+* **H_border confirmed, H_bound confirmed.** The seam-free transfer removes #5's loss entirely (replacement 1.25 ->
+  Poisson 0.97 of level 1), so #5's failure was the transfer, not the level-2 depth. But the small remaining gain
+  (−3%) is **the same with the virtual-zoom control** (1.003 [0.998, 1.009]): it comes from the second pass / tokens,
+  not from the real zoomed pixels. Consistent with #5's own-grid finding (1.005) and #4 v3.
+* By dataset: HiRoom 0.963 [0.936, 0.994], ETH3D 1.008 [1.001, 1.021] (slightly worse); λ = 0 / 0.1 and the nested
+  cameras are no better (descriptive, not selected).
+* Solver healthy: residual ≤ 1e-10, 99.5% of edges took the level-2 difference, median |change| / depth 0.0016.
+
+Consequence for the roadmap: the frozen DA3 gets no detail from real zoomed pixels in any training-free form tried
+(#4 v3, #5, #6). #7 (a trained head that reads the pixels, docs/ZOOM_RESIDUAL.md) is the next attempt.

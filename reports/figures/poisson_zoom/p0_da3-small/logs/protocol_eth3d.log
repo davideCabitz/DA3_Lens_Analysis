@@ -1,0 +1,23 @@
+[ETH3D] courtyard: 38/38 images (filtered 0, missing 0)
+[protocol] eth3d/courtyard: 38 frames, 4 zoomed photos, 4 eval regions
+[ETH3D] electro: 39/45 images (filtered 6, missing 0)
+[protocol] eth3d/electro: 39 frames, 4 zoomed photos, 4 eval regions
+[ETH3D] kicker: 31/31 images (filtered 0, missing 0)
+[protocol] eth3d/kicker: 31 frames, 4 zoomed photos, 4 eval regions
+[ETH3D] pipes: 14/14 images (filtered 0, missing 0)
+[protocol] eth3d/pipes: 14 frames, 4 zoomed photos, 4 eval regions
+[ETH3D] relief: 19/31 images (filtered 12, missing 0)
+[protocol] eth3d/relief: 19 frames, 4 zoomed photos, 4 eval regions
+[ETH3D] delivery_area: 40/44 images (filtered 4, missing 0)
+[protocol] eth3d/delivery_area: 40 frames, 3 zoomed photos, 3 eval regions
+[ETH3D] facade: 76/76 images (filtered 0, missing 0)
+[protocol] eth3d/facade: 76 frames, 4 zoomed photos, 4 eval regions
+[ETH3D] office: 26/26 images (filtered 0, missing 0)
+[protocol] eth3d/office: 26 frames, 4 zoomed photos, 4 eval regions
+[ETH3D] playground: 32/38 images (filtered 6, missing 0)
+[protocol] eth3d/playground: 32 frames, 4 zoomed photos, 4 eval regions
+[ETH3D] relief_2: 20/31 images (filtered 11, missing 0)
+[protocol] eth3d/relief_2: 20 frames, 4 zoomed photos, 4 eval regions
+[ETH3D] terrains: 42/42 images (filtered 0, missing 0)
+[protocol] eth3d/terrains: 42 frames, 4 zoomed photos, 4 eval regions
+wrote /kaggle/working/poisson_zoom/plans/plan_eth3d.json

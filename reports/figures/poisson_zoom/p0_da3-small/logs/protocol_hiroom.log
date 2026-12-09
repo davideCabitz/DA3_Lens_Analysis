@@ -1,0 +1,61 @@
+[HiRoom] 20241230/828738/cam_sampled_08: 23 images
+[protocol] hiroom/20241230/828738/cam_sampled_08: 23 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828744/cam_sampled_04: 12 images
+[protocol] hiroom/20241230/828744/cam_sampled_04: 12 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828745/cam_sampled_05: 10 images
+[protocol] hiroom/20241230/828745/cam_sampled_05: 10 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828749/cam_sampled_12: 12 images
+[protocol] hiroom/20241230/828749/cam_sampled_12: 12 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828750/cam_sampled_08: 10 images
+[protocol] hiroom/20241230/828750/cam_sampled_08: 10 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828757/cam_sampled_06: 10 images
+[protocol] hiroom/20241230/828757/cam_sampled_06: 10 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828760/cam_sampled_04: 10 images
+[protocol] hiroom/20241230/828760/cam_sampled_04: 10 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828761/cam_sampled_11: 12 images
+[protocol] hiroom/20241230/828761/cam_sampled_11: 12 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828763/cam_sampled_12: 10 images
+[protocol] hiroom/20241230/828763/cam_sampled_12: 10 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828766/cam_sampled_10: 18 images
+[protocol] hiroom/20241230/828766/cam_sampled_10: 18 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828769/cam_sampled_11: 18 images
+[protocol] hiroom/20241230/828769/cam_sampled_11: 18 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828770/cam_sampled_06: 19 images
+[protocol] hiroom/20241230/828770/cam_sampled_06: 19 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828774/cam_sampled_23: 10 images
+[protocol] hiroom/20241230/828774/cam_sampled_23: 10 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828777/cam_sampled_10: 14 images
+[protocol] hiroom/20241230/828777/cam_sampled_10: 14 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828782/cam_sampled_09: 15 images
+[protocol] hiroom/20241230/828782/cam_sampled_09: 15 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828784/cam_sampled_03: 11 images
+[protocol] hiroom/20241230/828784/cam_sampled_03: 11 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828785/cam_sampled_12: 10 images
+[protocol] hiroom/20241230/828785/cam_sampled_12: 10 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828786/cam_sampled_10: 10 images
+[protocol] hiroom/20241230/828786/cam_sampled_10: 10 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828788/cam_sampled_13: 16 images
+[protocol] hiroom/20241230/828788/cam_sampled_13: 16 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828790/cam_sampled_04: 10 images
+[protocol] hiroom/20241230/828790/cam_sampled_04: 10 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828791/cam_sampled_12: 16 images
+[protocol] hiroom/20241230/828791/cam_sampled_12: 16 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828792/cam_sampled_10: 12 images
+[protocol] hiroom/20241230/828792/cam_sampled_10: 12 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828794/cam_sampled_10: 13 images
+[protocol] hiroom/20241230/828794/cam_sampled_10: 13 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828805/cam_sampled_06: 13 images
+[protocol] hiroom/20241230/828805/cam_sampled_06: 13 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828811/cam_sampled_02: 18 images
+[protocol] hiroom/20241230/828811/cam_sampled_02: 18 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828812/cam_sampled_10: 11 images
+[protocol] hiroom/20241230/828812/cam_sampled_10: 11 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828815/cam_sampled_04: 12 images
+[protocol] hiroom/20241230/828815/cam_sampled_04: 12 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828816/cam_sampled_14: 19 images
+[protocol] hiroom/20241230/828816/cam_sampled_14: 19 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828824/cam_sampled_08: 13 images
+[protocol] hiroom/20241230/828824/cam_sampled_08: 13 frames, 3 zoomed photos, 3 eval regions
+[HiRoom] 20241230/828825/cam_sampled_07: 13 images
+[protocol] hiroom/20241230/828825/cam_sampled_07: 13 frames, 3 zoomed photos, 3 eval regions
+wrote /kaggle/working/poisson_zoom/plans/plan_hiroom.json

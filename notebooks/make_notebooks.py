@@ -3465,7 +3465,7 @@ config). A stopped session resumes with `RESUME_FROM` (training continues from `
     md("### Configuration"),
     code('''import torch, shutil, glob, json, time, hashlib, yaml
 T0 = time.time()
-NB_VERSION = "2026-12-10a"   # the cells of this notebook; must match the repo's notebooks/16_zoom_residual.ipynb
+NB_VERSION = "2026-12-10b"   # the cells of this notebook; must match the repo's notebooks/16_zoom_residual.ipynb
 _repo_nb = "".join("".join(c["source"]) for c in json.load(open("notebooks/16_zoom_residual.ipynb"))["cells"])
 assert f'NB_VERSION = "{NB_VERSION}"' in _repo_nb, (
     "These notebook cells are older (or newer) than the repo: File > Import Notebook > notebooks/16_zoom_residual.ipynb "
@@ -3583,8 +3583,12 @@ def status(arm):
     except Exception:
         return {}
 
+def finished(arm):      # trained to the end: never a crashed ("error") or stopped ("budget") run
+    st = status(arm)
+    return st.get("status") == "done" and st.get("step") == STEPS and st.get("steps") == STEPS
+
 if RUN["train"]:
-    todo = [a for a in ARMS if not (status(a).get("status") == "done" and status(a).get("steps") == STEPS)]
+    todo = [a for a in ARMS if not finished(a)]
     budget = max(0.05, (left_s() - 1800) / 3600)          # keep 30 min for validation + analysis + saving
     procs = []
     for g, arm in enumerate(todo):
@@ -3600,7 +3604,8 @@ if RUN["train"]:
     for arm, p in procs:
         rc = p.wait()
         print(arm, "exit", rc, status(arm))
-        print("".join(open(f"{LOGS}/train_{arm}{'_smoke' if SMOKE_TEST else ''}.log").readlines()[-5:]))
+        print("".join(open(f"{LOGS}/train_{arm}{'_smoke' if SMOKE_TEST else ''}.log").readlines()[-(5 if rc == 0 else 60):]))
+    assert all(p.returncode == 0 for _, p in procs), "training failed: see the log tails above (no gate on this run)"
 for arm in ARMS:
     lg = f"{RUNS}/zoom_residual_{arm}_s0/log.jsonl"
     if os.path.exists(lg):
@@ -3614,11 +3619,13 @@ R0a: real head / wide, fine-structure (log-depth gradient) error, CI upper bound
 < 1 (CI). R0c: real < virtual < wide (point estimates). R0d: log-depth L1 non-inferior (+0.005). Both arms must have
 the same steps (else INVALID). **Anything but PASS stops #7** (docs/ZOOM_RESIDUAL.md §6)."""),
     code('''from IPython.display import Markdown, display
-done = all(status(a).get("status") == "done" and status(a).get("steps") == STEPS for a in ARMS)
+done = all(finished(a) for a in ARMS)
 if not done:
     print("R0 NOT DECIDED: training unfinished", {a: status(a) for a in ARMS}, "- Save Version, then RESUME_FROM and Run All")
 else:
-    if RUN["val"] and not os.path.exists(f"{ROOT}/val_rows.jsonl"):
+    vm = json.load(open(f"{ROOT}/val_meta.json")) if os.path.exists(f"{ROOT}/val_meta.json") else {}
+    if RUN["val"] and not (os.path.exists(f"{ROOT}/val_rows.jsonl")
+                           and all(vm.get(a, {}).get("step") == STEPS for a in ARMS)):   # rows of these adapters only
         sh(["python", "scripts/zoom_residual_eval.py", "val", "--train-config", TRAIN_CONFIG,
             "--real", f"{RUNS}/zoom_residual_real_s0", "--virtual", f"{RUNS}/zoom_residual_virtual_s0",
             "--n", VAL_N, "--out", ROOT], f"{LOGS}/val.log", env=dict(os.environ, CUDA_VISIBLE_DEVICES="0"))
@@ -3668,7 +3675,7 @@ or #7's output with `canonical/` (then set `CANON_FROM`). `SMOKE_TEST = True` fi
     md("### Configuration"),
     code('''import torch, shutil, glob, json, time, hashlib, yaml
 T0 = time.time()
-NB_VERSION = "2026-12-10b"   # the cells of this notebook; must match the repo's notebooks/17_ray_lora.ipynb
+NB_VERSION = "2026-12-10c"   # the cells of this notebook; must match the repo's notebooks/17_ray_lora.ipynb
 _repo_nb = "".join("".join(c["source"]) for c in json.load(open("notebooks/17_ray_lora.ipynb"))["cells"])
 assert f'NB_VERSION = "{NB_VERSION}"' in _repo_nb, (
     "These notebook cells are older (or newer) than the repo: File > Import Notebook > notebooks/17_ray_lora.ipynb "
@@ -3795,8 +3802,12 @@ def status(arm):
     except Exception:
         return {}
 
+def finished(arm):      # trained to the end: never a crashed ("error") or stopped ("budget") run
+    st = status(arm)
+    return st.get("status") == "done" and st.get("step") == STEPS and st.get("steps") == STEPS
+
 if RUN["train"]:
-    todo = [a for a in ARMS if not (status(a).get("status") == "done" and status(a).get("steps") == STEPS)]
+    todo = [a for a in ARMS if not finished(a)]
     budget = max(0.05, (left_s() - 1800) / 3600)          # keep 30 min for validation + analysis + saving
     procs = []
     for g, arm in enumerate(todo):
@@ -3812,7 +3823,8 @@ if RUN["train"]:
     for arm, p in procs:
         rc = p.wait()
         print(arm, "exit", rc, status(arm))
-        print("".join(open(f"{LOGS}/train_{arm}{'_smoke' if SMOKE_TEST else ''}.log").readlines()[-5:]))
+        print("".join(open(f"{LOGS}/train_{arm}{'_smoke' if SMOKE_TEST else ''}.log").readlines()[-(5 if rc == 0 else 60):]))
+    assert all(p.returncode == 0 for _, p in procs), "training failed: see the log tails above (no gate on this run)"
 for arm in ARMS:
     lg = f"{RUNS}/ray_lora_{arm}_s0/log.jsonl"
     if os.path.exists(lg):
@@ -3826,11 +3838,13 @@ RL0a: real / wide, fine-structure error on the zoom view, CI upper bound <= 0.95
 RL0c: real < virtual < wide. RL0d: the zoom view's log-depth L1 at the wide views' scale non-inferior (+0.005).
 RL0e: the wide views' L1 non-inferior (+0.005). Same steps in both arms, else INVALID. **Anything but PASS stops #8**."""),
     code('''from IPython.display import Markdown, display
-done = all(status(a).get("status") == "done" and status(a).get("steps") == STEPS for a in ARMS)
+done = all(finished(a) for a in ARMS)
 if not done:
     print("RL0 NOT DECIDED: training unfinished", {a: status(a) for a in ARMS}, "- Save Version, then RESUME_FROM and Run All")
 else:
-    if RUN["val"] and not os.path.exists(f"{ROOT}/val_rows.jsonl"):
+    vm = json.load(open(f"{ROOT}/val_meta.json")) if os.path.exists(f"{ROOT}/val_meta.json") else {}
+    if RUN["val"] and not (os.path.exists(f"{ROOT}/val_rows.jsonl")
+                           and all(vm.get(a, {}).get("step") == STEPS for a in ARMS)):   # rows of these adapters only
         sh(["python", "scripts/ray_lora_eval.py", "val", "--train-config", TRAIN_CONFIG,
             "--real", f"{RUNS}/ray_lora_real_s0", "--virtual", f"{RUNS}/ray_lora_virtual_s0",
             "--n", VAL_N, "--out", ROOT], f"{LOGS}/val.log", env=dict(os.environ, CUDA_VISIBLE_DEVICES="0"))

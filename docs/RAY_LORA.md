@@ -137,3 +137,22 @@ that control (and C0: whether E_c alone suffices).
   released model and the virtual control, never with #7, so its decision does not depend on R0; the two are read
   independently. `train_steps` (4000) was fixed without a smoke-test s/step measurement: if the training does not fit
   one session, it continues with `RESUME_FROM` (same steps, so not a deviation).
+* 2026-12-10, **first gate run (commit ce25356): INVALID, no RL0 decision.** Both training processes crashed at step 0
+  (`torch.utils.checkpoint` CheckpointError): the ray embedding was added by a forward pre-hook *inside* the first L_g
+  block's gradient checkpoint, and `group.forward` cleared the rays before the backward pass, so the recomputed block
+  differed. The trainer then wrote status "done" (step 0), the notebook took the runs as finished and scored the
+  untrained adapters ("RL0 = FAIL" printed): that printout is not a result. **Fixes (code only, the frozen config is
+  unchanged):** (1) the embedding is added by the backbone's block runner, outside the checkpoint
+  (`attach._wrap_run_block`); the rays stay set until the next `set_rays`; `set_rays` / `enabled` / `released` accept
+  a DDP-wrapped model; (2) a crashed run is status "error" (also in #7's trainer); (3) notebooks 16 / 17: an arm counts
+  as trained only with status "done" and step = the gate's steps, a failed training stops the notebook with the log
+  tail, and validation rows are reused only if they were made with adapters at the gate's steps; (4) new CPU tests:
+  backward with gradient checkpointing in train mode (rays cleared before backward, two forwards per backward) and a
+  crashed run's status. Rerun from scratch (no `RESUME_FROM`), notebook 17 `NB_VERSION` 2026-12-10c.
+* 2026-12-10, **C0 from that run is valid** (released weights only, no adapter; 300 validation groups, 7 scenes):
+  zoom-view scale error, l1 difference vs wide: joint (unposed) +0.809 [0.712, 0.888], joint_c0 (true FOV + poses
+  through E_c) +0.283 [0.254, 0.310]; joint_c0 − joint −0.526 [−0.604, −0.436]. Fine structure, grad ratio vs wide:
+  joint 0.978 [0.961, 1.008], joint_c0 0.975 [0.961, 0.992]; joint_c0 / joint 0.996 [0.978, 1.005]. Reading: DA3's own
+  camera encoder removes ~2/3 of the zoom view's scale error but not all of it, and adds no detail; the C0 rule
+  (grad ≤ 0.95 × wide) is not triggered, so RL0 is read as pre-registered. The 7 validation scenes are few for a
+  scene-cluster bootstrap (as pre-registered; noted for the report).

@@ -43,13 +43,12 @@ def tensors(g: dict, kind: str, device) -> dict:
 def forward(model, t: dict, rays: bool, posed: bool = False, amp: bool = True) -> torch.Tensor:
     """Depth (S, H, W) float32 of one group pass. rays: give the known intrinsics to the embedding."""
     H, W = t["x"].shape[-2:]
+    # The rays stay set after the pass, until the next set_rays (the embedding itself is added outside the block's
+    # gradient checkpoint, attach._wrap_run_block, so the backward pass does not depend on them).
     set_rays(model, t["K"] if rays else None, (H, W))
     dev = t["x"].device.type
-    try:
-        with torch.autocast(dev, dtype=torch.float16, enabled=amp and dev == "cuda"):
-            out = model(t["x"], w2c=t["w2c"] if posed else None, K=t["K"] if posed else None, ref_strategy="first")
-    finally:
-        set_rays(model, None)
+    with torch.autocast(dev, dtype=torch.float16, enabled=amp and dev == "cuda"):
+        out = model(t["x"], w2c=t["w2c"] if posed else None, K=t["K"] if posed else None, ref_strategy="first")
     return out["depth"][0].float()
 
 

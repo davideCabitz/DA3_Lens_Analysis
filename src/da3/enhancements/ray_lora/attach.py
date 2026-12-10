@@ -54,12 +54,11 @@ def block_ids(model, cfg: RayLoraConfig) -> list:
     return ids
 
 
-def _hook(module, args):
-    st = module._ray_state
+def _add_rays(st, x):
+    """x + the ray embedding on the patch tokens (unchanged when no rays are set or the adapter is off)."""
     K = st.get("K")
     if K is None or not st.get("enabled", True):
-        return None
-    x = args[0]
+        return x
     B, S = K.shape[:2]
     hw, p, ns, emb_mod = st["hw"], st["patch"], st["n_special"], st["embed"]
     emb = emb_mod(K.to(x.device), hw, p).to(x.dtype)                     # (B, S, N, C)
@@ -69,7 +68,21 @@ def _hook(module, args):
     else:                                                                  # cross-view layout (B, S*(ns+N), C)
         xv = x.reshape(B, S, ns + N, -1)
         x = torch.cat([xv[:, :, :ns], xv[:, :, ns:] + emb], 2).reshape(B, S * (ns + N), -1)
-    return (x, *args[1:])
+    return x
+
+
+def _wrap_run_block(bb, target):
+    """The embedding is added by the backbone's block runner, *outside* the block's gradient checkpoint: a
+    checkpointed backward recomputes only the block, never the ray state (a forward pre-hook on the block ran
+    inside the checkpoint and broke notebook 17's first run, 2026-12-10)."""
+    orig = bb._run_block
+
+    def run(blk, x, pos):
+        if blk is target:
+            x = _add_rays(target._ray_state, x)
+        return orig(blk, x, pos)
+
+    bb._run_block = run
 
 
 def attach(model, cfg: RayLoraConfig | dict | None = None, seed: int = 0) -> dict:
@@ -90,20 +103,26 @@ def attach(model, cfg: RayLoraConfig | dict | None = None, seed: int = 0) -> dic
     blk._ray_state = {"K": None, "hw": None, "patch": bb.patch_size, "n_special": bb.n_special,
                       "embed": model.ray_embed, "enabled": True}
     if model.ray_embed is not None:
-        blk._ray_handle = blk.register_forward_pre_hook(_hook)
+        _wrap_run_block(bb, blk)
         for p in model.ray_embed.parameters():
             p.requires_grad_(True)
     model.ray_lora_config = cfg
     return {"trainable": sum(p.numel() for p in trainable(model).values()), "blocks": block_ids(model, cfg)}
 
 
+def _base(model):
+    return getattr(model, "module", model)          # DistributedDataParallel -> the model
+
+
 def _state(model):
-    bb = model.backbone
+    bb = _base(model).backbone
     return bb.blocks[bb.alt_start]._ray_state
 
 
 def set_rays(model, K: torch.Tensor | None, hw=None):
-    """Known intrinsics (B, S, 3, 3) for the next forward (pixels of an input of size hw), or None."""
+    """Known intrinsics (B, S, 3, 3) for the next forward (pixels of an input of size hw), or None. They stay set
+    until the next call (a checkpointed backward recomputes the hooked block with them)."""
+    model = _base(model)
     if not is_attached(model):
         if K is not None:
             raise RuntimeError("set_rays: ray_lora is not attached to this model")
@@ -114,6 +133,7 @@ def set_rays(model, K: torch.Tensor | None, hw=None):
 
 
 def enabled(model, flag: bool):
+    model = _base(model)
     for m in model.modules():
         if isinstance(m, (LoRALinear, LoRAConv1x1)):
             m.lora_enabled = bool(flag)
@@ -175,7 +195,7 @@ def load_adapter(model, path, attach_if_needed: bool = True) -> dict:
 
 
 def is_attached(model: nn.Module) -> bool:
-    return getattr(model, "ray_lora_config", None) is not None
+    return getattr(_base(model), "ray_lora_config", None) is not None
 
 
 __all__ = ["FORMAT", "RayLoraConfig", "attach", "block_ids", "enabled", "is_attached", "load_adapter", "load_trainable",

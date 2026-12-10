@@ -159,6 +159,9 @@ def train(cfg: dict, arm: str, run_dir: Path, resume: bool = True, device: str |
             if any_flag(d, clock.out_of_time(margin_s=120)):
                 status = "budget"
                 break
+    except BaseException:
+        status = "error"                      # never "done": the notebook would read an untrained run (fix 2026-12-10)
+        raise
     finally:
         if d.main:
             _save(last, base, opt, sched, scaler, step, {"arm": arm})

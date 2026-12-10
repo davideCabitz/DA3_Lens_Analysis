@@ -96,6 +96,44 @@ def test_ray_embedding_reaches_the_tokens_and_trains():
     assert all(p.grad is None for n, p in m.named_parameters() if not p.requires_grad)
 
 
+def test_backward_with_gradient_checkpointing_in_train_mode():
+    """Notebook 17's first run: the embedding was added by a pre-hook inside the block's checkpoint and the rays were
+    cleared after the forward, so the recompute in backward differed (CheckpointError). It is now added outside."""
+    m = tiny_model("da3-small", grad_checkpointing=True)
+    attach(m, RayLoraConfig(rank=2, alpha=2.0))
+    torch.nn.init.normal_(m.ray_embed.fc2.weight, std=0.1)
+    m.train()
+    x = _imgs()
+    t = {"x": x, "K": _K(), "w2c": None}
+    d = G.forward(m, t, rays=True, amp=False)
+    d.mean().backward()
+    assert m.ray_embed.fc1.weight.grad.abs().sum() > 0
+    assert any(p.grad is not None and p.grad.abs().sum() > 0 for n, p in m.named_parameters() if "lora_B" in n)
+    m.zero_grad()
+    t2 = {"x": _imgs(seed=1), "K": _K(f=120.0), "w2c": None}
+    d1, d2 = G.forward(m, t, rays=True, amp=False), G.forward(m, t2, rays=True, amp=False)
+    set_rays(m, None)                                                   # cleared before backward: must still work
+    (d1.mean() + d2.mean()).backward()                                  # two forwards, one backward (the anchor)
+    assert m.ray_embed.fc1.weight.grad.abs().sum() > 0
+
+
+def test_crashed_training_is_status_error(tmp_path):
+    import json
+
+    from da3.enhancements.ray_lora import trainer as T
+
+    cfg = _cfg(tmp_path)
+    run = tmp_path / "runs" / "crash"
+    orig = T.step_loss
+    T.step_loss = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))
+    try:
+        with pytest.raises(RuntimeError):
+            T.train(cfg, "real", run, model=tiny_model("da3-small"), log=lambda *_: None, steps=2)
+    finally:
+        T.step_loss = orig
+    assert json.loads((run / "status.json").read_text())["status"] == "error"
+
+
 def test_adapter_file_roundtrip(tmp_path):
     m = tiny_model("da3-small")
     attach(m, RayLoraConfig(rank=2, alpha=2.0))

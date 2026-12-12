@@ -12,6 +12,13 @@ same photos, labelled as such.
 
 Writes <out>/scene.glb (+ the official depth visualisations), <out>/cameras.json (the model's own cameras,
 processed-image pixels) and <out>/reference.json (model, settings, time).
+
+Also <out>/blender/ (unless --no-blender): the same prediction in the layout of scripts/infer.py (depth/ conf/
+images/ cameras.json points.ply scene.glb mesh.glb transforms.json colmap/ preview.png blender_import.py
+blender_turntable.py + blender.zip), so Blender imports it like our own reconstructions and scripts/make_gifs.py
+renders its turntable GIF:  python make_gifs.py --root <out> --only "blender"
+Points: the official depth unprojected with the official cameras, confidence >= its --conf-percentile percentile,
+depth edges removed (as infer.py). No ray maps (the official API does not return them).
 """
 
 from __future__ import annotations
@@ -40,6 +47,10 @@ def main():
     ap.add_argument("--max-points", type=int, default=1_000_000, help="the official GLB export's default")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--zip", action="store_true")
+    ap.add_argument("--no-blender", action="store_true", help="skip the Blender-ready folder <out>/blender")
+    ap.add_argument("--mesh", choices=["tsdf", "depth", "none"], default="tsdf", help="mesh of the Blender folder")
+    ap.add_argument("--edge-rtol", type=float, default=0.05)
+    ap.add_argument("--turntable-crop", type=float, default=1.0, help="turntable.json of the Blender folder")
     args = ap.parse_args()
 
     sys.path.insert(0, str(Path(args.official_src).resolve()))
@@ -77,10 +88,46 @@ def main():
             "note": "REFERENCE ONLY: different code and weights from our comparisons; license CC BY-NC 4.0 for "
                     "the Giant / Nested models"}
     (out / "reference.json").write_text(json.dumps(meta, indent=2))
+    if not args.no_blender:
+        blender_folder(pred, paths, out / "blender", args)
     glb = out / "scene.glb"
     print(f"[official] done in {dt:.1f} s -> {glb if glb.exists() else out}")
     if args.zip:
         print("package:", shutil.make_archive(str(out), "zip", root_dir=out))
+
+
+def blender_folder(pred, paths, folder: Path, args):
+    """The official prediction as an infer.py-style folder (scripts/lens_demo.write_arm)."""
+    import cv2
+
+    sys.path.insert(0, str(REPO / "scripts"))
+    from lens_demo import write_arm
+
+    from da3.io_utils import load_views
+
+    depth = np.asarray(pred.depth, np.float32)
+    conf = getattr(pred, "conf", None)
+    conf = np.ones_like(depth) if conf is None else np.asarray(conf, np.float32)
+    ext, ixt = np.asarray(pred.extrinsics, np.float64), np.asarray(pred.intrinsics, np.float64)
+    imgs = getattr(pred, "processed_images", None)
+    if imgs is None:
+        imgs = load_views(paths, args.process_res)[0]
+    imgs = [np.asarray(im) for im in imgs]
+    if imgs[0].dtype != np.uint8:
+        imgs = [(np.clip(im, 0, 1) * 255).astype(np.uint8) if im.max() <= 1.0 else im.astype(np.uint8) for im in imgs]
+    imgs = [im if im.shape[:2] == d.shape else cv2.resize(im, (d.shape[1], d.shape[0]), interpolation=cv2.INTER_AREA)
+            for im, d in zip(imgs, depth)]
+    res = {"depth": list(depth), "conf": list(conf), "ray": None, "K": ixt, "w2c": ext[:, :3, :4],
+           "time_s": 0.0, "mixed": False}
+    from argparse import Namespace
+
+    ns = Namespace(weights=args.model, edge_rtol=args.edge_rtol, conf_percentile=args.conf_percentile, mesh=args.mesh)
+    write_arm(folder, [Path(p).name for p in paths], imgs, res, ns, "official (reference only)",
+              f"{args.model} through the official DA3 code: REFERENCE ONLY, not a baseline; license CC BY-NC 4.0")
+    if args.turntable_crop is not None:
+        (folder / "turntable.json").write_text(json.dumps({"crop": float(args.turntable_crop)}, indent=1))
+    shutil.copy(REPO / "scripts" / "make_gifs.py", folder.parent / "make_gifs.py")
+    print("package:", shutil.make_archive(str(folder), "zip", root_dir=folder))
 
 
 if __name__ == "__main__":

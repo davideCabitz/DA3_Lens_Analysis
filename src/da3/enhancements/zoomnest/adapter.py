@@ -65,6 +65,7 @@ class ZoomNestAPI(OursAsOfficialAPI):
         self.spec = spec
         self.plan = load_plan(spec.plan) if spec.plan else None
         self.stats, self._meta = [], None
+        self.keep_level2_images = False     # photo demo: also return the rendered level-2 views (meta "l2_image")
 
     def _existing(self, image_files, export_dir: str, posed: bool):
         if _loads(os.path.join(export_dir, "exports", META_FILE)) is None:
@@ -211,7 +212,8 @@ class ZoomNestAPI(OursAsOfficialAPI):
                                    "K": np.asarray(nested["K"][k], np.float64), "w2c": to44(nested["w2c"][k]),
                                    "depth": np.asarray(nested["depth"][k], np.float32),
                                    "conf": np.asarray(conf2[k], np.float32), "valid": valid2[k],
-                                   "ok": bool(nested["ok"][k]), "upscale": float(v.upscale)})
+                                   "ok": bool(nested["ok"][k]), "upscale": float(v.upscale),
+                                   "image": imgs2[k] if self.keep_level2_images else None})
 
         # ---- outputs for the harness frames
         if spec.arm == "released_hi":
@@ -257,6 +259,8 @@ class ZoomNestAPI(OursAsOfficialAPI):
                 meta[f"l2_{key}"] = np.asarray([v[key] for v in views_meta])
             for key in ("R_v", "K_true", "K", "w2c", "depth", "conf", "valid"):
                 meta[f"l2_{key}"] = np.stack([v[key] for v in views_meta])
+            if self.keep_level2_images:
+                meta["l2_image"] = np.stack([np.asarray(v["image"], np.uint8) for v in views_meta])
         return {"pred": pred, "meta": meta}
 
     # -- harness interface

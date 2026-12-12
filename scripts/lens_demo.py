@@ -99,8 +99,9 @@ def fit_height(img, h):
 
 
 # ----------------------------------------------------------------------------- one arm (any per-view sizes)
-def write_arm(out: Path, names, imgs, res: dict, args, setting: str, note: str) -> dict:
-    """infer.py-style folder from forward_views output on per-view processed images `imgs`."""
+def write_arm(out: Path, names, imgs, res: dict, args, setting: str, note: str, extra_points=None) -> dict:
+    """infer.py-style folder from forward_views output on per-view processed images `imgs`. extra_points:
+    optional (P (M, 3), C (M, 3) uint8) added to the point cloud (e.g. ZoomNest's level-2 views)."""
     from da3.export import depth_edge_mask, depth_mesh, tsdf_mesh, write_colmap_text, write_glb, write_ply, \
         write_points_glb, write_transforms_json
 
@@ -139,6 +140,8 @@ def write_arm(out: Path, names, imgs, res: dict, args, setting: str, note: str) 
     pts = [unproject(d, K[i], w2c[i]) for i, d in enumerate(depth)]
     P = np.concatenate([p[k] for p, k in zip(pts, keep)])
     C = np.concatenate([im[k] for im, k in zip(imgs, keep)])
+    if extra_points is not None and len(extra_points[0]):
+        P, C = np.concatenate([P, extra_points[0]]), np.concatenate([C, extra_points[1]])
     if len(P) > 2_000_000:
         sel = np.random.default_rng(0).choice(len(P), 2_000_000, replace=False)
         P, C = P[sel], C[sel]

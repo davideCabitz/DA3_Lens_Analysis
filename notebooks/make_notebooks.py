@@ -1,6 +1,6 @@
 """Generate the thin Kaggle notebooks (00_setup ... 04_demo_export, 05_self_audit, 06_foveated, 07_lora (+ _colab),
 09_compare_all, 10_lens, 11_zoomnest, 12_zoom_gs, 13_zoom_mvs, 14_far_zoom, 15_poisson_zoom, 16_zoom_residual,
-17_ray_lora, 18_zoom_tto) from
+17_ray_lora, 18_zoom_tto, 19_photo_recon) from
 the cell lists below.
 
 All logic lives in src/ and scripts/; notebooks only clone the repo, install pinned deps, attach
@@ -1303,11 +1303,17 @@ else:
 `OFFICIAL_REFERENCE` runs the released DA3 API (pinned clone) with a large model on your photos and exports `scene.glb`
 exactly like the online demo (coloured points + camera wireframes). Our own folders contain a `scene.glb` in the same
 layout, so both can be opened side by side in the same viewer. **Reference only:** a fair comparison (released DA3 vs
-an enhancement) always runs the same weights through the same code for every arm."""),
+an enhancement) always runs the same weights through the same code for every arm.
+
+Each `official_<name>/` also holds `blender/`, the same prediction as a Blender-ready folder (points, mesh, cameras,
+`blender_import.py`, `blender_turntable.py`; zipped as `official_<name>/blender.zip`), and `make_gifs.py`. Turntable
+GIF on your PC with Blender: download and unzip `official_<name>.zip`, then inside it
+`python make_gifs.py --root . --only blender` -> `blender/turntable.gif`."""),
         code('''if OFFICIAL_REFERENCE:
     for name, folder in sets.items():
         if name.startswith("my_"):
             !python scripts/official_reference.py --official-src {OFFICIAL_SRC} --images {folder} --out {OUT}/official_{name} --model {OFFICIAL_REFERENCE} --zip
+            display(Image(f"{OUT}/official_{name}/blender/preview.png", width=1000))
 else:
     print("set OFFICIAL_REFERENCE to also run the official code with the online demo's model")'''),
         code("!ls -la /kaggle/working/demo/*.zip  # download these (Output panel on the right)"),
@@ -4114,6 +4120,74 @@ The whole `zoom_tto/` folder is this version's output (also as `zoom_tto_results
     code('''!cd /kaggle/working && rm -f zoom_tto_results.zip && zip -qr zoom_tto_results.zip zoom_tto && ls -la zoom_tto_results.zip'''),
 ]
 NOTEBOOKS["18_zoom_tto"] = ZOOM_TTO_NOTEBOOK
+
+
+PHOTO_RECON_NOTEBOOK = [
+    md("""# 19 · Photo reconstructions: DA3-Small / DA3-Large, released and ZoomNest (no benchmark)
+One folder of photos of one static scene -> four 3D reconstructions, setting **[official]** (released weights;
+ZoomNest is training-free, enhancement #5, docs/ZOOMNEST.md):
+
+| folder | what |
+|---|---|
+| `photo_recon/da3-small/released`, `photo_recon/da3-large/released` | `scripts/infer.py` unchanged |
+| `photo_recon/da3-small/zoomnest`, `photo_recon/da3-large/zoomnest` | the same pass + where you zoomed, a second pass on virtual zoom views from the full-resolution photos, nested in (extra level-2 points in the cloud) |
+
+Each folder: depth / confidence / **ray maps** (`.npy` + `.png`), `cameras.json`, `points.ply`, `scene.glb`,
+`mesh.glb`, `transforms.json`, COLMAP text model, `preview.png`, `blender_import.py`, `blender_turntable.py`, and a zip.
+Zoomed photos are found from EXIF (35-mm focal length >= 1.5x the most common lens; see `photo_recon/plan.json`).
+No ground truth, no benchmark: reconstructions to look at.
+
+**GIFs** (on your PC, needs Blender): download `photo_recon.zip`, unzip, run `python make_gifs.py` inside it ->
+one turntable GIF per reconstruction + `gifs/comparison.gif` (2 × 2). Settings: **GPU T4 ×2** (one is used),
+**Internet on**, input: your photos as a Kaggle dataset (keep the original files: EXIF holds the lens)."""),
+    code(SETUP),
+    md("### Configuration"),
+    code('''import glob, json, os, subprocess, sys, time
+NB_VERSION = "2026-12-12a"   # the cells of this notebook; must match the repo's notebooks/19_photo_recon.ipynb
+_repo_nb = "".join("".join(c["source"]) for c in json.load(open("notebooks/19_photo_recon.ipynb"))["cells"])
+assert f'NB_VERSION = "{NB_VERSION}"' in _repo_nb, (
+    "These notebook cells are older (or newer) than the repo: File > Import Notebook > notebooks/19_photo_recon.ipynb")
+PHOTOS = ""            # folder of your photos ("Copy path" in the Input panel); "" = the only photo folder under /kaggle/input
+MODELS = ["da3-small", "da3-large"]
+OUT = "/kaggle/working/photo_recon"
+MESH = "tsdf"          # "tsdf" | "depth" | "none"
+EXTRA = ["--turntable-crop", "1.0"]   # the turntable hides far background / sky (turntable.json); [] = keep all
+                       # more options: ["--reference-f35", "26"] (35-mm focal of your 1x lens), ["--max-views", "60"]
+
+from da3.io_utils import list_images
+if not PHOTOS:
+    cands = sorted({os.path.dirname(p) for p in glob.glob("/kaggle/input/**/*", recursive=True)
+                    if os.path.isfile(p)} , key=len)
+    cands = [c for c in cands if len(list_images(c)) >= 2]
+    assert cands, "no photo folder under /kaggle/input: attach your photos as a dataset (Add Input)"
+    assert len(cands) == 1, f"several photo folders, set PHOTOS to one of: {cands}"
+    PHOTOS = cands[0]
+print("photos:", PHOTOS, "|", len(list_images(PHOTOS)), "images | models:", MODELS)'''),
+    md("""### Reconstructions (DA3-Small, then DA3-Large; released + ZoomNest each)
+Rerunning skips a model that is already complete (`--skip-existing`)."""),
+    code('''t0 = time.time()
+os.makedirs(OUT, exist_ok=True)
+cmd = [sys.executable, "scripts/zoomnest_photos.py", "--images", PHOTOS, "--out", OUT, "--models", *MODELS,
+       "--mesh", MESH, "--skip-existing", *EXTRA]
+with open(f"{OUT}/run.log", "w") as f:
+    p = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT)
+print("\\n".join(open(f"{OUT}/run.log").read().splitlines()[-40:]))
+assert p.returncode == 0, f"failed (exit {p.returncode}): see {OUT}/run.log"
+print(f"{(time.time() - t0) / 60:.1f} min")'''),
+    code('''from IPython.display import Image, Markdown, display
+display(Markdown(open(f"{OUT}/summary.md").read()))
+plan = json.load(open(f"{OUT}/plan.json"))
+print("zoomed photos:", plan["zoomed"] or "none (ZoomNest = released)", "| warnings:", plan["warnings"] or "none")
+for m in MODELS:
+    for arm in ("released", "zoomnest"):
+        print(f"{m} / {arm} | columns: RGB | depth (red = near) | ray map (direction as RGB) | confidence (red = high)")
+        display(Image(f"{OUT}/{m}/{arm}/preview.png", width=900))'''),
+    md("""### Save
+The whole `photo_recon/` folder is this version's output, also as `photo_recon.zip` (download it, unzip, then
+`python make_gifs.py` with Blender installed; or open any `<model>/<arm>/blender_import.py` in Blender > Scripting)."""),
+    code('''!cd /kaggle/working && rm -f photo_recon.zip && zip -qr photo_recon.zip photo_recon -x '*.zip' && ls -la photo_recon.zip'''),
+]
+NOTEBOOKS["19_photo_recon"] = PHOTO_RECON_NOTEBOOK
 
 
 def main():

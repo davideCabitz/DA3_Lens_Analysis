@@ -1,6 +1,6 @@
 # Enhancement #8: ray_lora, LoRA + a ray-angle embedding for mixed-scale views
 
-Status 2026-12-10: implemented, config **frozen** (§11), gate RL0 not yet run. Third attempt of the four-attempt roadmap (#6 poisson_zoom ->
+Status 2026-12-10: **gate RL0 INCONCLUSIVE -> #8 stopped** (§12; pre-registered: anything but PASS stops #8; RL1 not run). Third attempt of the four-attempt roadmap (#6 poisson_zoom ->
 #7 zoom_residual -> **#8 ray_lora** -> #9 zoom_tto, strictly in order: no #8 run before #7's gate R0 is decided).
 Constants: `configs/ray_lora_analysis.yaml` (draft; frozen in §11 before any #8 training run) and
 `configs/train/ray_lora_t4.yaml`. Notebook `17_ray_lora`. Setting tag of every number: **[official + LoRA]** (released
@@ -156,3 +156,33 @@ that control (and C0: whether E_c alone suffices).
   camera encoder removes ~2/3 of the zoom view's scale error but not all of it, and adds no detail; the C0 rule
   (grad ≤ 0.95 × wide) is not triggered, so RL0 is read as pre-registered. The 7 validation scenes are few for a
   scene-cluster bootstrap (as pre-registered; noted for the report).
+* 2026-12-10: second gate run (notebook 17, NB_VERSION 2026-12-10c, frozen config 6fbe003e0afa, after the fixes
+  above): both arms 4000 steps (status done, 1.42 h each, 1.28 s/step), 300 validation groups, 7 scenes. Result in §12.
+
+## 12. Results (gate RL0, 2026-12-10) [official + LoRA], DA3-Small, synthetic validation scenes
+
+| Gate | Estimate [95% CI] (n = 7 scenes) | Rule | Decision |
+|---|---|---|---|
+| RL0a real / wide, grad ratio | 0.969 [0.915, 1.008] | ≤ 0.95 | INCONCLUSIVE |
+| RL0b real / virtual, grad ratio | 0.990 [0.982, 0.996] | < 1 | **PASS** |
+| RL0c real < virtual < wide | real 0.0267, virtual 0.0270, wide 0.0276 | order | holds |
+| RL0d real − wide, l1 (zoom-view scale) | −0.012 [−0.023, −0.002] | ≤ +0.005 | PASS |
+| RL0e real − wide, wide_l1 (wide views) | −0.013 [−0.022, −0.005] | ≤ +0.005 | PASS |
+
+**RL0 = INCONCLUSIVE -> #8 stopped** (pre-registered stop rule; RL1 not run). What the run shows:
+
+* **Scale (H_scale holds, synthetic, in-distribution).** In a joint pass the released DA3 puts the zoom view at the
+  wrong scale (zoom-view l1 0.94 vs 0.10 when read from the wide pass; C0); E_c with the true FOV + poses halves it
+  (0.45); the trained adapter with known rays removes it (0.093, below the wide pass's 0.101; RL0d PASS). The wide
+  views also improve (RL0e), in both arms: part of that is fine-tuning on the synthetic domain.
+* **Pixels.** The real-pixel adapter beats the token-matched virtual control by 1.0% (CI 0.4-1.8%; RL0b PASS):
+  the first real-vs-virtual effect with a CI excluding 1 in #4-#8. It is small, and the gain over the released wide
+  depth is not established (RL0a upper bound 1.008, 7 scenes).
+* Descriptive: each adapter loses its scale gain on the other arm's inputs (real_on_virtual l1 0.102, virtual_on_real
+  0.101, vs 0.093 / 0.095 on their own): the adapters also key on image statistics, not only on the rays.
+
+Claim allowed: "with known intrinsics, a LoRA + ray embedding fixes the joint-pass scale of zoomed views on synthetic
+data; real zoomed pixels give a small (1%) detail gain over a virtual zoom, but no detail gain over the released wide
+depth is shown". A follow-up (more validation scenes, RL1 on the benchmark) would be a new pre-registered experiment,
+not a rescue of RL0. Records: `experiments/results/ray_lora/`, `reports/figures/ray_lora/rl0_da3-small/` (summary,
+analysis, C0, validation rows, logs, both `adapter.pt`).

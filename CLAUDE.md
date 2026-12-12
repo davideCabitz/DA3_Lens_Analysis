@@ -142,6 +142,8 @@ a trained 1.28 M-parameter head on the zoom grid (bounded, gated, edge-tapered l
 bit-identically), trained on synthetic TartanAir + vKitti2 wide / zoom groups; virtual-zoom control = the same head
 trained on zoom views rendered from the wide image. Gate R0 (synthetic held-out scenes, real vs virtual vs wide) before
 any benchmark; config `configs/zoom_residual_analysis.yaml` FROZEN 2026-12-10 (SHA-256 6cf4ed4e8a35, after a smoke test: 0.55 s/step); notebook `16_zoom_residual`.
+**R0 run 2026-12-10: FAIL -> #7 CLOSED** (7 val scenes): real / wide grad 1.036 [1.030, 1.044] (the heads learn a
+smooth level fix, l1 −0.005, and worsen detail), real / virtual 1.002 (no pixel effect); ZOOM_RESIDUAL.md §12.
 **#8 ray_lora** and **#9 zoom_tto** implemented 2026-12-09, not run (2026-12-10, user's choice: gates R0 / RL0 / T0 run in parallel on separate Kaggle accounts,
 read independently; logged in each doc's §11). #8 ([docs/RAY_LORA.md](docs/RAY_LORA.md)): released DA3-Small + a switchable LoRA (rank 16, L_g blocks + DPT
 1x1 convs) + a zero-init ray-angle embedding from known intrinsics at the first L_g block (untrained = released
@@ -151,6 +153,14 @@ notebook `17_ray_lora`. #9 ([docs/ZOOM_TTO.md](docs/ZOOM_TTO.md)): training-free
 edge-tapered (exactly 0 on the border) log-depth residual on its source frame fitted to the scene's other photos
 (census + early DINOv2 features, GT cameras in the gate arms); virtual control = the zoom view rendered from the frame;
 gate T0 on #5's +zoom ETH3D + HiRoom; `configs/zoom_tto_analysis.yaml` FROZEN 2026-12-10 (SHA-256 7060a515a7c5); notebook `18_zoom_tto`.
+**RL0 run 2026-12-10 (second run; the first was invalid: checkpoint crash, fixed): INCONCLUSIVE -> #8 stopped**
+(pre-registered rule; 7 val scenes): real / wide grad 0.969 [0.915, 1.008]; real / virtual 0.990 [0.982, 0.996] PASS
+(first real-vs-virtual effect with a CI excluding 1, ~1%); the known-ray adapter fixes the joint-pass zoom scale
+(zoom-view l1 0.94 released joint, 0.45 with E_c (C0), 0.093 adapter); RAY_LORA.md §12. **T0 run 2026-12-10: FAIL ->
+#9 CLOSED** (n = 41): the photometric residual nearly doubles the fine-structure error (1.81 [1.59, 2.11]); real /
+virtual 0.987 PASS; ZOOM_TTO.md §10. Roadmap #6-#9 done: no attempt beats the released depth's fine structure by the
+pre-registered 5%; the extra zoomed pixels show a small (~1%) signal only in the geometry-aware #8 / #9.
+Records `experiments/results/{zoom_residual,ray_lora,zoom_tto}/`, `reports/figures/{zoom_residual,ray_lora,zoom_tto}/`.
 
 ## Repository layout
 
@@ -200,7 +210,7 @@ gate T0 on #5's +zoom ETH3D + HiRoom; `configs/zoom_tto_analysis.yaml` FROZEN 20
 - `tests/`: pytest unit tests (`pytest -q`).
 - `notebooks/`: thin Kaggle notebooks (00_setup, 01_parity, 02_train, 03_eval, 04_demo_export (+ 04_demo_export_colab: the same demo on Google Colab), 05_self_audit (+ 05_self_audit_colab), 06_foveated, 07_lora (+ 07_lora_colab, Drive checkpoints; enhancement #3, parts A-I: checks, KITTI, go/no-go, training, KITTI test, Sec. 6, fountain comparison, analysis), 09_compare_all, 10_lens (enhancement #4: unit tests + GPU parity, mixed-lens Sec. 6 protocol on 2x T4, secondary protocols, gates, photo demo with COLMAP pseudo-GT), 11_zoomnest (enhancement #5: tests, gate Z0, data, frozen +zoom plans, Z1 (stop on FAIL), Z2-Z4, Z5; photo demo next), 12_zoom_gs / 13_zoom_mvs (demos 3a / 3b, docs/ZOOM_DETAIL.md; run in parallel), 14_far_zoom (demo 3c, docs/FAR_ZOOM.md; parts gs / geom, one per account if needed), 15_poisson_zoom (enhancement #6: tests, GPU parity, #5's plans via ZN_FROM, gate P0 runs real + virtual, analyse; SMOKE_TEST toggle), 16_zoom_residual (enhancement #7: tests, data prep, zero-head parity, real / virtual training in parallel on 2x T4, gate R0; SMOKE_TEST toggle), 17_ray_lora (enhancement #8: tests, data or CANON_FROM, untrained-adapter parity, C0, real / virtual training in parallel, gate RL0), 18_zoom_tto (enhancement #9: tests, #5's plans via ZN_FROM, zt_gtcam / zt_gtcam_virtual on 2 GPUs, views, gate T0)); all logic stays in `src/` and `scripts/`. Lens scripts: `scripts/lens_eval.py` (parity / views / analyse), `scripts/lens_demo.py` (released vs orientation-only vs P1 on one photo set), `scripts/colmap_reference.py` (pycolmap pseudo ground truth); `scripts/eval_bench.py --lens SPEC`. Result records may carry `protocol.input` (e.g. "lens:zoom=2,fraction=0.3"); `da3.compare` only pairs records with the same input.
 - `experiments/`: experiment registry (config, seed, commit, metrics per run); `experiments/results/` holds the standard result records (copied from the Kaggle outputs and committed by the user).
-- `reports/`: write-ups (baseline.md, enhancement_1_self_audit.md, enhancement_2_foveated.md, enhancement_3_lora.md, enhancement_4_lens.md); `slides_enhancement_4_lens.md` = slide-by-slide guide for presenting #4 (problem, evidence, method, results, what not to claim); `slides_enhancement_5_zoomnest.md` = text, figures and style for #5's Canva slides 18–23 (with the draft's errors listed), figures from `scripts/zoomnest_slide_figures.py` in `reports/figures/zoomnest/slides/`.
+- `reports/`: write-ups (baseline.md, enhancement_1_self_audit.md, enhancement_2_foveated.md, enhancement_3_lora.md, enhancement_4_lens.md, enhancements_6_9_zoom_roadmap.md = summary of #6-#9: results, why each failed, claims); `slides_enhancement_4_lens.md` = slide-by-slide guide for presenting #4 (problem, evidence, method, results, what not to claim); `slides_enhancement_5_zoomnest.md` = text, figures and style for #5's Canva slides 18–23 (with the draft's errors listed), figures from `scripts/zoomnest_slide_figures.py` in `reports/figures/zoomnest/slides/`.
 
 Setting tags for every reported number: **[paper]**, **[official]** (released weights run by us), **[reduced-scale]** (our training).
 

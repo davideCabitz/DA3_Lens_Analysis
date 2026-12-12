@@ -1,0 +1,174 @@
+{
+ "config_sha256": "6fbe003e0afa9be8800da9cabc813291da1757816aef72cd33c42a4bde11e03b",
+ "status": "frozen",
+ "RL0": {
+  "a": {
+   "test": "real",
+   "reference": "wide",
+   "metric": "grad",
+   "stat": "ratio",
+   "estimate": 0.9690051351604434,
+   "ci": [
+    0.9145249427697462,
+    1.0076768461588463
+   ],
+   "clusters": 7,
+   "rule": "ratio_at_most",
+   "threshold": 0.95,
+   "decision": "INCONCLUSIVE"
+  },
+  "b": {
+   "test": "real",
+   "reference": "virtual",
+   "metric": "grad",
+   "stat": "ratio",
+   "estimate": 0.9902288946540538,
+   "ci": [
+    0.9815091894489938,
+    0.9959131070964719
+   ],
+   "clusters": 7,
+   "rule": "below",
+   "threshold": 1.0,
+   "decision": "PASS"
+  },
+  "c": {
+   "order": [
+    "real",
+    "virtual",
+    "wide"
+   ],
+   "metric": "grad",
+   "means": {
+    "real": 0.026704456788541504,
+    "virtual": 0.02696796360186093,
+    "wide": 0.02755863289013417
+   },
+   "holds": true,
+   "decision": "PASS"
+  },
+  "d": {
+   "test": "real",
+   "reference": "wide",
+   "metric": "l1",
+   "stat": "diff",
+   "estimate": -0.012359590124464507,
+   "ci": [
+    -0.0229374740947444,
+    -0.0019502167661098078
+   ],
+   "clusters": 7,
+   "rule": "at_most",
+   "threshold": 0.005,
+   "decision": "PASS"
+  },
+  "e": {
+   "test": "real",
+   "reference": "wide",
+   "metric": "wide_l1",
+   "stat": "diff",
+   "estimate": -0.013120497854733293,
+   "ci": [
+    -0.022303131305133457,
+    -0.004957449390514716
+   ],
+   "clusters": 7,
+   "rule": "at_most",
+   "threshold": 0.005,
+   "decision": "PASS"
+  },
+  "decision": "INCONCLUSIVE",
+  "steps": {
+   "real": 4000,
+   "virtual": 4000
+  }
+ },
+ "C0": {
+  "joint_c0/joint grad ratio": {
+   "estimate": 0.9963855291192879,
+   "ci": [
+    0.9783511207745543,
+    1.005234252408559
+   ],
+   "scenes": 7
+  },
+  "joint_c0/joint l1 diff": {
+   "estimate": -0.5259800145866683,
+   "ci": [
+    -0.6044163976162905,
+    -0.4360669028162427
+   ],
+   "scenes": 7
+  },
+  "joint_c0/wide grad ratio": {
+   "estimate": 0.9747972700251498,
+   "ci": [
+    0.9610568243459136,
+    0.992039719245722
+   ],
+   "scenes": 7
+  },
+  "joint_c0/wide l1 diff": {
+   "estimate": 0.283104635407802,
+   "ci": [
+    0.2542186919060999,
+    0.31028798283240067
+   ],
+   "scenes": 7
+  },
+  "joint/wide grad ratio": {
+   "estimate": 0.9783334277112392,
+   "ci": [
+    0.960830408313105,
+    1.008103076788287
+   ],
+   "scenes": 7
+  },
+  "joint/wide l1 diff": {
+   "estimate": 0.8090846499944704,
+   "ci": [
+    0.7117993663018565,
+    0.8879112244734735
+   ],
+   "scenes": 7
+  }
+ },
+ "summary": {
+  "wide": {
+   "grad": 0.026026763369639716,
+   "l1": 0.10134761633351445,
+   "wide_l1": 0.09423713597158591
+  },
+  "joint": {
+   "grad": 0.024924279026842366,
+   "l1": 0.9406812053918838,
+   "wide_l1": 0.10058533243834972
+  },
+  "joint_c0": {
+   "grad": 0.024735473262456557,
+   "l1": 0.450834751430278,
+   "wide_l1": 0.10111985360582669
+  },
+  "real": {
+   "grad": 0.023795933976459006,
+   "l1": 0.09327140492231896,
+   "wide_l1": 0.08372272689516345
+  },
+  "virtual": {
+   "grad": 0.02402274262936165,
+   "l1": 0.09462157330475747,
+   "wide_l1": 0.08390696069225669
+  },
+  "real_on_virtual": {
+   "grad": 0.024045482848305256,
+   "l1": 0.10156333114330968,
+   "wide_l1": 0.08366547092795372
+  },
+  "virtual_on_real": {
+   "grad": 0.023938291491164516,
+   "l1": 0.10139544143186262,
+   "wide_l1": 0.08403703866526485
+  }
+ },
+ "groups": 300
+}

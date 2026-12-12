@@ -1,6 +1,6 @@
 # Enhancement #7: zoom_residual, a trained head that reads the zoomed pixels
 
-Status 2026-12-10: implemented, smoke-tested, config **frozen** (§11), gate R0 not yet run. Second attempt of the four-attempt roadmap (#6 poisson_zoom ->
+Status 2026-12-10: **gate R0 FAIL -> #7 CLOSED** (§12; pre-registered stop, R1 not run). Second attempt of the four-attempt roadmap (#6 poisson_zoom ->
 **#7 zoom_residual** -> #8 ray_lora -> #9 zoom_tto, strictly in order). Constants: `configs/zoom_residual_analysis.yaml`
 (draft; frozen in §11 after #6's gate P0 is decided and before any #7 run) and `configs/train/zoom_residual_t4.yaml`.
 Notebook `16_zoom_residual`. Setting tag of every number: **[official + trained head]** (released DA3-Small, frozen;
@@ -136,3 +136,22 @@ measured null (H_tok / H_none) with that control.
 * 2026-12-10: **frozen**, SHA-256 `6cf4ed4e8a35e0a495da8bd6558853f43a32868b7573ed960ba120a07302dbd1` (LF), before the gate run. Notebook 16: `FROZEN_SHA` set,
   `SMOKE_TEST = False` by default. #8 and #9 run in parallel on other Kaggle accounts (user's choice; RAY_LORA.md /
   ZOOM_TTO.md §11): the three gates do not depend on each other and are read independently.
+* 2026-12-10: gate run (notebook 16, NB_VERSION 2026-12-10a, frozen config 6cf4ed4e8a35): both arms 4000 steps
+  (status done, ~1.0 h each on one T4), 300 validation groups, 7 validation scenes. Result in §12.
+
+## 12. Results (gate R0, 2026-12-10) [official + trained head], DA3-Small, synthetic validation scenes
+
+| Gate | Estimate [95% CI] (n = 7 scenes) | Rule | Decision |
+|---|---|---|---|
+| R0a real / wide, grad ratio | 1.036 [1.030, 1.044] | ≤ 0.95 | **FAIL** |
+| R0b real / virtual, grad ratio | 1.002 [0.999, 1.003] | < 1 | INCONCLUSIVE |
+| R0c real < virtual < wide | real 0.01804, virtual 0.01801, wide 0.01742 | order | does not hold |
+| R0d real − wide, l1 | −0.0048 [−0.0064, −0.0033] | ≤ +0.005 | PASS |
+
+**R0 = FAIL -> #7 CLOSED** (pre-registered stop; R1 not run). Reading: H_none, slightly worse. Both heads (real and
+virtual) make the zoom view's fine structure 3-4% *worse* than the frozen wide depth while lowering the log-depth L1 a
+little (−0.005): they learned a smooth level correction, not detail. No pixel effect: real ≈ virtual (1.002), and the
+real head does as well on virtual inputs (real_on_virtual grad 0.01797). Same in both zoom bins and both sources.
+Limit stated before the run (§9): the synthetic zoom boxes carry only ~2.1× the wide view's pixels
+(`native_over_wide` 2.14), so the null is "not at ~2× real detail". Records: `experiments/results/zoom_residual/`,
+`reports/figures/zoom_residual/r0_da3-small/` (summary, analysis, validation rows, logs, both `head.pt`).

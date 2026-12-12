@@ -1,0 +1,14 @@
+[INFO] Total inference tasks: 11
+Inference (GPU 0):   0%|          | 0/11 [00:00<?, ?it/s]Inference (GPU 0):   9%|▉         | 1/11 [02:03<20:33, 123.38s/it]Inference (GPU 0):  18%|█▊        | 2/11 [03:44<16:32, 110.23s/it]Inference (GPU 0):  27%|██▋       | 3/11 [05:07<13:04, 98.02s/it] Inference (GPU 0):  36%|███▋      | 4/11 [05:57<09:13, 79.04s/it]Inference (GPU 0):  45%|████▌     | 5/11 [07:10<07:39, 76.64s/it]Inference (GPU 0):  55%|█████▍    | 6/11 [08:20<06:11, 74.33s/it]Inference (GPU 0):  64%|██████▎   | 7/11 [10:39<06:22, 95.55s/it]Inference (GPU 0):  73%|███████▎  | 8/11 [11:49<04:22, 87.54s/it]Inference (GPU 0):  82%|████████▏ | 9/11 [13:12<02:51, 85.99s/it]Inference (GPU 0):  91%|█████████ | 10/11 [14:24<01:21, 81.85s/it]Inference (GPU 0): 100%|██████████| 11/11 [15:49<00:00, 82.72s/it]Inference (GPU 0): 100%|██████████| 11/11 [15:49<00:00, 86.32s/it]
+[ETH3D] courtyard: 38/38 images (filtered 0, missing 0)
+[ETH3D] electro: 39/45 images (filtered 6, missing 0)
+[ETH3D] kicker: 31/31 images (filtered 0, missing 0)
+[ETH3D] pipes: 14/14 images (filtered 0, missing 0)
+[ETH3D] relief: 19/31 images (filtered 12, missing 0)
+[ETH3D] delivery_area: 40/44 images (filtered 4, missing 0)
+[ETH3D] facade: 76/76 images (filtered 0, missing 0)
+[ETH3D] office: 26/26 images (filtered 0, missing 0)
+[ETH3D] playground: 32/38 images (filtered 6, missing 0)
+[ETH3D] relief_2: 20/31 images (filtered 11, missing 0)
+[ETH3D] terrains: 42/42 images (filtered 0, missing 0)
+[eval_bench] inference done in 953 s; exports in /tmp/zt_work/workspace/evaluation/zt_da3-small_eth3d__zt_gtcam. Score them with the same arguments and --eval-only.

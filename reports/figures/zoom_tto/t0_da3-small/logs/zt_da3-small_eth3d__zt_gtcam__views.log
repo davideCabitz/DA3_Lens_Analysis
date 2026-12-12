@@ -1,0 +1,23 @@
+[ETH3D] courtyard: 38/38 images (filtered 0, missing 0)
+[views] zt_da3-small_eth3d__zt_gtcam eth3d/courtyard: 32 pairs (9 own): level1=0.0003676, residual=0.0009618
+[ETH3D] delivery_area: 40/44 images (filtered 4, missing 0)
+[views] zt_da3-small_eth3d__zt_gtcam eth3d/delivery_area: 20 pairs (5 own): level1=0.0003805, residual=0.001288
+[ETH3D] electro: 39/45 images (filtered 6, missing 0)
+[views] zt_da3-small_eth3d__zt_gtcam eth3d/electro: 32 pairs (7 own): level1=0.0004328, residual=0.001372
+[ETH3D] facade: 76/76 images (filtered 0, missing 0)
+[views] zt_da3-small_eth3d__zt_gtcam eth3d/facade: 31 pairs (4 own): level1=0.0007783, residual=0.00188
+[ETH3D] kicker: 31/31 images (filtered 0, missing 0)
+[views] zt_da3-small_eth3d__zt_gtcam eth3d/kicker: 25 pairs (6 own): level1=0.0003392, residual=0.001018
+[ETH3D] office: 26/26 images (filtered 0, missing 0)
+[views] zt_da3-small_eth3d__zt_gtcam eth3d/office: 22 pairs (7 own): level1=0.0002551, residual=0.001404
+[ETH3D] pipes: 14/14 images (filtered 0, missing 0)
+[views] zt_da3-small_eth3d__zt_gtcam eth3d/pipes: 11 pairs (7 own): level1=0.0007123, residual=0.001199
+[ETH3D] playground: 32/38 images (filtered 6, missing 0)
+[views] zt_da3-small_eth3d__zt_gtcam eth3d/playground: 24 pairs (6 own): level1=0.002057, residual=0.002421
+[ETH3D] relief: 19/31 images (filtered 12, missing 0)
+[views] zt_da3-small_eth3d__zt_gtcam eth3d/relief: 30 pairs (12 own): level1=0.0003074, residual=0.0009787
+[ETH3D] relief_2: 20/31 images (filtered 11, missing 0)
+[views] zt_da3-small_eth3d__zt_gtcam eth3d/relief_2: 31 pairs (10 own): level1=0.0004358, residual=0.0009824
+[ETH3D] terrains: 42/42 images (filtered 0, missing 0)
+[views] zt_da3-small_eth3d__zt_gtcam eth3d/terrains: 31 pairs (9 own): level1=0.0006222, residual=0.001207
+wrote /kaggle/working/zoom_tto/views_zt_da3-small_eth3d__zt_gtcam.json

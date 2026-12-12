@@ -1,0 +1,51 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+{
+ "joint_c0/joint grad ratio": {
+  "estimate": 0.9963855291192879,
+  "ci": [
+   0.9783511207745543,
+   1.005234252408559
+  ],
+  "scenes": 7
+ },
+ "joint_c0/joint l1 diff": {
+  "estimate": -0.5259800145866683,
+  "ci": [
+   -0.6044163976162905,
+   -0.4360669028162427
+  ],
+  "scenes": 7
+ },
+ "joint_c0/wide grad ratio": {
+  "estimate": 0.9747972700251498,
+  "ci": [
+   0.9610568243459136,
+   0.992039719245722
+  ],
+  "scenes": 7
+ },
+ "joint_c0/wide l1 diff": {
+  "estimate": 0.283104635407802,
+  "ci": [
+   0.2542186919060999,
+   0.31028798283240067
+  ],
+  "scenes": 7
+ },
+ "joint/wide grad ratio": {
+  "estimate": 0.9783334277112392,
+  "ci": [
+   0.960830408313105,
+   1.008103076788287
+  ],
+  "scenes": 7
+ },
+ "joint/wide l1 diff": {
+  "estimate": 0.8090846499944704,
+  "ci": [
+   0.7117993663018565,
+   0.8879112244734735
+  ],
+  "scenes": 7
+ }
+}

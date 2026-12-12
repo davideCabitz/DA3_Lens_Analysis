@@ -1,0 +1,45 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+wrote /kaggle/working/zoom_residual/val_meta.json
+{
+ "real": {
+  "step": 4000,
+  "steps": 4000,
+  "status": "done",
+  "seed": 0
+ },
+ "virtual": {
+  "step": 4000,
+  "steps": 4000,
+  "status": "done",
+  "seed": 0
+ },
+ "n": 300,
+ "summary": {
+  "real": {
+   "l1": 0.09235617943108082,
+   "grad": 0.015235031042636061,
+   "delta_abs": 0.02385598369097958
+  },
+  "wide": {
+   "l1": 0.09772964402878036,
+   "grad": 0.01467004170951744,
+   "delta_abs": 0.0
+  },
+  "virtual": {
+   "l1": 0.09317932843541106,
+   "grad": 0.015195269448837886,
+   "delta_abs": 0.023114331709221007
+  },
+  "real_on_virtual": {
+   "l1": 0.09317939864626776,
+   "grad": 0.015157020810681085,
+   "delta_abs": 0.021716202384171386
+  },
+  "virtual_on_real": {
+   "l1": 0.09278608014108614,
+   "grad": 0.01525606154735821,
+   "delta_abs": 0.024788008808003116
+  }
+ },
+ "device": "cuda"
+}

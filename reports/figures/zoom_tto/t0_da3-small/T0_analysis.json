@@ -1,0 +1,83 @@
+{
+ "config_sha256": "7060a515a7c51c138dfaa5f1c573984cb3696d6c9fa67d2878d6109df7694796",
+ "status": "frozen",
+ "T0": {
+  "a": {
+   "test": "real",
+   "reference": "level1",
+   "metric": "grad",
+   "stat": "ratio",
+   "estimate": 1.813702757389016,
+   "ci": [
+    1.592053996470089,
+    2.1115476140501563
+   ],
+   "clusters": 41,
+   "rule": "ratio_at_most",
+   "threshold": 0.95,
+   "decision": "FAIL"
+  },
+  "b": {
+   "test": "real",
+   "reference": "virtual",
+   "metric": "grad",
+   "stat": "ratio",
+   "estimate": 0.9872944492530973,
+   "ci": [
+    0.9821611891883617,
+    0.9917868488843563
+   ],
+   "clusters": 41,
+   "rule": "below",
+   "threshold": 1.0,
+   "decision": "PASS"
+  },
+  "c": {
+   "order": [
+    "real",
+    "virtual",
+    "level1"
+   ],
+   "metric": "grad",
+   "means": {
+    "real": 0.003057780512828354,
+    "virtual": 0.0030971312713665208,
+    "level1": 0.0016859325489642508
+   },
+   "holds": false,
+   "decision": "FAIL"
+  },
+  "d": {
+   "test": "real",
+   "reference": "level1",
+   "metric": "abs_rel",
+   "stat": "diff",
+   "estimate": 0.003416850074785579,
+   "ci": [
+    0.0024477962128864935,
+    0.004559724473670444
+   ],
+   "clusters": 41,
+   "rule": "at_most",
+   "threshold": 0.005,
+   "decision": "PASS"
+  },
+  "decision": "FAIL",
+  "level1_check": {
+   "scenes": 41,
+   "max_abs_diff": 0.0
+  }
+ },
+ "by_dataset": {
+  "eth3d": {
+   "real": 0.0013374100955433068,
+   "virtual": 0.0013557604914797852,
+   "level1": 0.0006080400169742241
+  },
+  "hiroom": {
+   "real": 0.003688582999166204,
+   "virtual": 0.003735633890658323,
+   "level1": 0.002081159810693927
+  }
+ }
+}

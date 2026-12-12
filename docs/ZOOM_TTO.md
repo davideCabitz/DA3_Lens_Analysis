@@ -1,6 +1,6 @@
 # Enhancement #9: zoom_tto, per-scene test-time optimisation of the zoomed detail
 
-Status 2026-12-10: implemented, config **frozen** (§11), gate T0 not yet run. Fourth attempt of the four-attempt roadmap (#6 poisson_zoom ->
+Status 2026-12-10: **gate T0 FAIL -> #9 CLOSED** (§10; pre-registered stop). Fourth attempt of the four-attempt roadmap (#6 poisson_zoom ->
 #7 zoom_residual -> #8 ray_lora -> **#9 zoom_tto**, strictly in order: no #9 run before #8 is decided). Constants:
 `configs/zoom_tto_analysis.yaml` (draft; frozen in §11 before any #9 run). Notebook `18_zoom_tto`. Setting tag of every
 number: **[official + test-time optimisation]** (released DA3-Small, no training; a per-scene optimisation).
@@ -100,9 +100,25 @@ virtual zoom view cannot. If it fails, the claim is the measured null with that 
   `SMOKE_TEST = True` (first scene of each dataset; the draft config is accepted only then). Then freeze the config
   (§11), set `FROZEN_SHA`, `SMOKE_TEST = False`, Run All; resume with `RESUME_FROM`.
 
-## 10. Results
+## 10. Results (gate T0, 2026-12-10) [official + test-time optimisation], DA3-Small, ETH3D + HiRoom
 
-None yet.
+Notebook 18 (NB_VERSION 2026-12-10b, frozen config 7060a515a7c5), #5's protocol-v2 plans regenerated (seeded;
+`REGENERATED_*.txt`), 41 scenes (ETH3D 11 + HiRoom 30), pairs whose frame is a zoomed photo's source. Level 1 identical
+in the real and the virtual run (max |diff| 0).
+
+| Gate | Estimate [95% CI] (n = 41 scenes) | Rule | Decision |
+|---|---|---|---|
+| T0a real / level 1, grad ratio | 1.814 [1.592, 2.112] | ≤ 0.95 | **FAIL** |
+| T0b real / virtual, grad ratio | 0.987 [0.982, 0.992] | < 1 | PASS |
+| T0c real < virtual < level 1 | real 0.00306, virtual 0.00310, level 1 0.00169 | order | does not hold |
+| T0d real − level 1, AbsRel | +0.0034 [+0.0024, +0.0046] | ≤ +0.005 | PASS |
+
+**T0 = FAIL -> #9 CLOSED.** The per-scene photometric fit almost doubles the fine-structure error where it acts
+(ETH3D 0.00061 -> 0.00134, HiRoom 0.00208 -> 0.00369) and slightly worsens AbsRel: the census / feature cost at the
+neighbours' resolution (1008 px) adds high-frequency error that the TV term and δ_max = 0.1 do not stop. The real
+zoom pixels are again a little better than the virtual ones (1.3%, CI excludes 1), as in #8: the extra pixels carry a
+small signal, but this method turns it into more error, not less. Records: `experiments/results/zoom_tto/`,
+`reports/figures/zoom_tto/t0_da3-small/` (summary, analysis, views, plans, logs).
 
 ## 11. Freeze and deviations log
 

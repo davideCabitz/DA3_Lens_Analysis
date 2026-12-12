@@ -1,0 +1,61 @@
+[HiRoom] 20241230/828738/cam_sampled_08: 23 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828738/cam_sampled_08: 24 pairs (7 own): level1=0.0008909, residual=0.002148
+[HiRoom] 20241230/828744/cam_sampled_04: 12 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828744/cam_sampled_04: 24 pairs (7 own): level1=0.0007431, residual=0.00194
+[HiRoom] 20241230/828745/cam_sampled_05: 10 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828745/cam_sampled_05: 24 pairs (4 own): level1=0.0009421, residual=0.002089
+[HiRoom] 20241230/828749/cam_sampled_12: 12 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828749/cam_sampled_12: 23 pairs (7 own): level1=0.0007533, residual=0.001966
+[HiRoom] 20241230/828750/cam_sampled_08: 10 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828750/cam_sampled_08: 18 pairs (5 own): level1=0.001338, residual=0.003263
+[HiRoom] 20241230/828757/cam_sampled_06: 10 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828757/cam_sampled_06: 24 pairs (7 own): level1=0.002146, residual=0.003543
+[HiRoom] 20241230/828760/cam_sampled_04: 10 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828760/cam_sampled_04: 21 pairs (6 own): level1=0.0006887, residual=0.0019
+[HiRoom] 20241230/828761/cam_sampled_11: 12 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828761/cam_sampled_11: 16 pairs (4 own): level1=0.001, residual=0.002792
+[HiRoom] 20241230/828763/cam_sampled_12: 10 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828763/cam_sampled_12: 20 pairs (7 own): level1=0.002054, residual=0.004565
+[HiRoom] 20241230/828766/cam_sampled_10: 18 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828766/cam_sampled_10: 24 pairs (9 own): level1=0.00105, residual=0.002995
+[HiRoom] 20241230/828769/cam_sampled_11: 18 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828769/cam_sampled_11: 23 pairs (7 own): level1=0.0009432, residual=0.00216
+[HiRoom] 20241230/828770/cam_sampled_06: 19 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828770/cam_sampled_06: 24 pairs (5 own): level1=0.001208, residual=0.002888
+[HiRoom] 20241230/828774/cam_sampled_23: 10 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828774/cam_sampled_23: 18 pairs (6 own): level1=0.005294, residual=0.006501
+[HiRoom] 20241230/828777/cam_sampled_10: 14 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828777/cam_sampled_10: 24 pairs (5 own): level1=0.001335, residual=0.003767
+[HiRoom] 20241230/828782/cam_sampled_09: 15 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828782/cam_sampled_09: 24 pairs (5 own): level1=0.001826, residual=0.003518
+[HiRoom] 20241230/828784/cam_sampled_03: 11 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828784/cam_sampled_03: 24 pairs (6 own): level1=0.01113, residual=0.01255
+[HiRoom] 20241230/828785/cam_sampled_12: 10 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828785/cam_sampled_12: 24 pairs (9 own): level1=0.00348, residual=0.0049
+[HiRoom] 20241230/828786/cam_sampled_10: 10 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828786/cam_sampled_10: 24 pairs (9 own): level1=0.001062, residual=0.002574
+[HiRoom] 20241230/828788/cam_sampled_13: 16 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828788/cam_sampled_13: 24 pairs (5 own): level1=0.001422, residual=0.002897
+[HiRoom] 20241230/828790/cam_sampled_04: 10 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828790/cam_sampled_04: 15 pairs (5 own): level1=0.002785, residual=0.004452
+[HiRoom] 20241230/828791/cam_sampled_12: 16 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828791/cam_sampled_12: 21 pairs (4 own): level1=0.002135, residual=0.003792
+[HiRoom] 20241230/828792/cam_sampled_10: 12 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828792/cam_sampled_10: 23 pairs (6 own): level1=0.003328, residual=0.005008
+[HiRoom] 20241230/828794/cam_sampled_10: 13 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828794/cam_sampled_10: 24 pairs (8 own): level1=0.001762, residual=0.003663
+[HiRoom] 20241230/828805/cam_sampled_06: 13 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828805/cam_sampled_06: 22 pairs (5 own): level1=0.00127, residual=0.003367
+[HiRoom] 20241230/828811/cam_sampled_02: 18 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828811/cam_sampled_02: 24 pairs (4 own): level1=0.001635, residual=0.003833
+[HiRoom] 20241230/828812/cam_sampled_10: 11 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828812/cam_sampled_10: 24 pairs (5 own): level1=0.003394, residual=0.005333
+[HiRoom] 20241230/828815/cam_sampled_04: 12 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828815/cam_sampled_04: 24 pairs (6 own): level1=0.002996, residual=0.005107
+[HiRoom] 20241230/828816/cam_sampled_14: 19 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828816/cam_sampled_14: 24 pairs (4 own): level1=0.001542, residual=0.002702
+[HiRoom] 20241230/828824/cam_sampled_08: 13 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828824/cam_sampled_08: 22 pairs (5 own): level1=0.0009543, residual=0.002214
+[HiRoom] 20241230/828825/cam_sampled_07: 13 images
+[views] zt_da3-small_hiroom__zt_gtcam hiroom/20241230/828825/cam_sampled_07: 24 pairs (5 own): level1=0.001328, residual=0.002232
+wrote /kaggle/working/zoom_tto/views_zt_da3-small_hiroom__zt_gtcam.json
